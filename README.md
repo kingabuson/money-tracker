@@ -82,6 +82,15 @@ npx wrangler deploy
 For local testing, put both keys in `worker/.dev.vars` (ignored by git) and run `npm run dev`.
 
 
+
+### Amazon Pay payments (email)
+
+Paying from the Amazon Pay balance sends no bank SMS, but Amazon emails a receipt whose subject reads “Your payment of ₹ 478.0 to Blinkit. was successful”. An iPhone automation on that email sends just the subject to the same server:
+
+**Automation tab → + → Email**. **Sender**: Amazon Pay India. **Subject Contains**: `Your payment of`. **Run Immediately**, Notify When Run off. Then **Run Shortcut → Send to Money**, and set its input to **Shortcut Input → Subject** (tap the variable and pick Subject, not the whole email).
+
+The email needs to arrive in Apple's Mail app. Each one becomes a shared spend from the Amazon Pay balance. If you paid with Amazon Pay UPI from Jupiter instead, the bank SMS for the same payment turns it into one Jupiter spend, not two.
+
 ## Fixes from the Mac
 
 Corrections made on the Mac (filing an old payment, adding a card bill, changing a rule) reach the phone through the same message server, so there's no need to AirDrop a backup and restore it.

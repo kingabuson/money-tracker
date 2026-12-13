@@ -10,7 +10,18 @@ const NOT_YET = /\bwill be\b|\brequest(ed)?\b|\bdue\b|\breminder\b|\bfailed\b|\b
 export function isMoneySms(text) {
   const s = String(text || '');
   if (s.length < 15 || s.length > 1000) return false;
+  if (amazonPayMail(s)) return true;
   return AMOUNT.test(s) && MOVED.test(s) && !SECRET.test(s) && !NOT_YET.test(s);
+}
+
+// Subject of Amazon Pay's receipt email, forwarded by the iPhone Mail automation:
+// "Your payment of ₹ 478.0 to Blinkit. was successful". Failed or refunded ones don't match.
+const AMAZON_MAIL = /^\s*your payment of (?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?) to (.{1,60}?)\.?\s+was successful\b/i;
+export function amazonPayMail(text) {
+  const m = String(text || '').match(AMAZON_MAIL);
+  if (!m) return null;
+  const amount = Math.round(Number(m[1].replace(/,/g, '')) * 100);
+  return amount > 0 ? { amount, merchant: m[2].trim().replace(/\.$/, '') } : null;
 }
 
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };

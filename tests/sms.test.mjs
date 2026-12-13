@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isMoneySms, smsDate, smsRef, smsVpa } from '../js/sms.js';
+import { isMoneySms, smsDate, smsRef, smsVpa, amazonPayMail } from '../js/sms.js';
 
 const debit = 'Rs.320.50 debited from A/c XX0000 on 13-12-26 to VPA swiggy.stores@axb (UPI Ref No 600000000001). Not you? Call 1800.';
 
@@ -21,4 +21,13 @@ test('date, ref and handle come out of the SMS', () => {
   assert.equal(smsDate('Rs 50 debited on 01-01-20', at), '2026-12-13'); // too far from arrival
   assert.equal(smsRef(debit), '600000000001');
   assert.equal(smsVpa(debit), 'swiggy.stores@axb');
+});
+
+test('Amazon Pay receipt email subjects are read', () => {
+  const subj = 'Your payment of ₹ 478.0 to Blinkit. was successful';
+  assert.equal(isMoneySms(subj), true);
+  assert.deepEqual(amazonPayMail(subj), { amount: 47800, merchant: 'Blinkit' });
+  assert.deepEqual(amazonPayMail('Your payment of ₹ 1,250.50 to Zomato was successful'), { amount: 125050, merchant: 'Zomato' });
+  assert.equal(amazonPayMail('Your payment of ₹ 478.0 to Blinkit. was unsuccessful'), null);
+  assert.equal(isMoneySms('Your payment of ₹ 478.0 to Blinkit. was unsuccessful'), false);
 });

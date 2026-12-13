@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import * as L from './logic.js';
 import { readRows, detectColumns, toLines } from './importer.js';
-import { smsDate, smsRef, smsVpa } from './sms.js';
+import { smsDate, smsRef, smsVpa, amazonPayMail } from './sms.js';
 
 const { fmt, shortDate, today } = L;
 
@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 19; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 20; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -651,6 +651,15 @@ function txnFromLine(l, isSalary, now) {
 // ---------- bank messages (server inbox) ----------
 // A bank SMS forwarded by the Shortcut becomes a transaction like a statement line would.
 function txnFromSms(m) {
+  const mail = amazonPayMail(m.text);
+  if (mail) {
+    // Amazon Pay receipt email: paid from the shared wallet unless a Jupiter SMS shows it was Amazon UPI.
+    const t = { id: L.uid(), date: smsDate('', m.at), amount: mail.amount, merchant: mail.merchant, narration: m.text.slice(0, 240), account: 'amazon', paidBy: 'wallet', owner: 'shared', method: 'wallet', source: 'sms', viaMail: true, smsId: m.id, createdAt: Date.now() };
+    const rule = L.ruleFor(mail.merchant, S.rules);
+    applyKind(t, rule?.category || null, 'out');
+    if (rule?.owner) t.owner = rule.owner;
+    return t;
+  }
   const p = L.parseBankSms(m.text);
   if (!p.amount) return null;
   const vpa = smsVpa(m.text);
@@ -695,6 +704,16 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
       if (S.txns.some(t => t.smsId === m.id)) continue;
       const t = txnFromSms(m);
       if (!t) continue;
+      // Paid with Amazon Pay UPI from Jupiter: the bank SMS and Amazon's email describe one payment.
+      const near = (x) => x.type === 'expense' && x.amount === t.amount && Math.abs(L.daysBetween(x.date, t.date)) <= 1;
+      const viaAmazon = (x) => /amazon|@apl\b|apl\b/i.test(`${x.payee || ''} ${x.narration || ''}`) || x.method === 'amazonupi';
+      if (t.viaMail) {
+        const bank = [...S.txns, ...added].find(x => near(x) && x.account === 'jupiter' && !x.viaMail && viaAmazon(x));
+        if (bank) { if (/^(amazon|bank message)/i.test(bank.merchant || '')) { bank.merchant = t.merchant; linked.push(bank); } continue; }
+      } else if (t.type === 'expense' && t.account === 'jupiter' && viaAmazon(t)) {
+        const mailed = [...S.txns, ...added].find(x => near(x) && x.viaMail && x.account === 'amazon');
+        if (mailed) { Object.assign(mailed, { account: 'jupiter', paidBy: 'me', owner: t.owner, method: 'amazonupi', payee: t.payee, smsRef: t.smsRef }); delete mailed.viaMail; linked.push(mailed); continue; } // whose it is follows the bank SMS: yours unless a rule says otherwise
+      }
       if (t.smsRef && S.txns.some(x => x.smsRef === t.smsRef)) continue;
       // Already typed in by hand? Link it instead of adding a second copy.
       const flow = t.type === 'income' ? 'in' : 'out';
