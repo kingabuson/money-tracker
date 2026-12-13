@@ -645,7 +645,7 @@ function txnFromSms(m) {
 }
 
 let syncing = null, lastTry = 0;
-async function syncInbox({ quiet = true } = {}) {
+async function syncInbox({ quiet = true, connecting = false } = {}) {
   const { inboxUrl, inboxKey } = S.settings;
   if (!inboxUrl || !inboxKey || syncing) return;
   if (quiet && Date.now() - lastTry < 20000) return;
@@ -684,9 +684,9 @@ async function syncInbox({ quiet = true } = {}) {
         const a = L.budgetState(before[c.id] || 0, c.limit, S.settings.alertAt).level, b = L.budgetState(after[c.id] || 0, c.limit, S.settings.alertAt).level;
         if (rank[b] > rank[a]) toast(b === 'over' ? `${c.name} is over its limit by ${fmt((after[c.id] || 0) - c.limit)}` : `${c.name} is at ${Math.round(((after[c.id] || 0) / c.limit) * 100)}% of ${fmt(c.limit)}`, b === 'over' ? 'crit' : 'warn');
       }
-    } else if (!quiet) { render(); toast(linked.length ? `Matched ${linked.length} you’d already added` : 'No new bank messages'); }
+    } else if (!quiet) { render(); toast(connecting ? 'Connected. New bank SMS will add themselves.' : linked.length ? `Matched ${linked.length} you’d already added` : 'No new bank messages'); }
   })();
-  try { await syncing; } catch (e) { if (!quiet) toast(e.message || 'Sync failed', 'warn'); } finally { syncing = null; }
+  try { await syncing; } catch (e) { if (!quiet) toast(e instanceof TypeError ? 'Couldn’t reach the message server. Check the address and your internet.' : e.message || 'Sync failed', 'warn'); } finally { syncing = null; }
 }
 
 // Apply a rule outcome (category or settle kind) to a transaction built from a bank line.
@@ -773,7 +773,7 @@ function viewSettings() {
       <h2 class="card-h">Bank messages</h2>
       <label class="field"><span>Message server</span><input name="inboxUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" value="${h(s.inboxUrl || '')}" placeholder="https://money-inbox….workers.dev"></label>
       <label class="field"><span>App key</span><input name="inboxKey" type="password" autocomplete="off" spellcheck="false" value="${h(s.inboxKey || '')}" placeholder="Paste the app key"></label>
-      <p class="muted">${s.inboxUrl && s.inboxKey ? `Checked ${s.lastSync ? new Date(s.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'not yet'}. New bank SMS are added each time you open the app.` : 'Connect the server and bank SMS add themselves each time you open the app. See the README for the Shortcut.'}</p>
+      <p class="muted">${s.inboxUrl && s.inboxKey ? `Checked ${s.lastSync ? new Date(s.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'not yet'}. New bank SMS are added each time you open the app.` : 'Paste both and it connects by itself, no Save button needed. After that, bank SMS add themselves each time you open the app.'}</p>
       ${s.inboxUrl && s.inboxKey ? '<button type="button" class="btn ghost" data-act="sync-now">Check now</button>' : ''}
     </section>
     <section class="card pad">
@@ -804,7 +804,7 @@ function viewSettings() {
     <h2 class="card-h">Danger zone</h2>
     <button class="btn danger wide" data-act="wipe">${icon('trash')}Erase all data on this phone</button>
   </section>
-  <p class="foot">Money · works offline · no accounts, no servers</p>`;
+  <p class="foot">Money · works offline · your data stays on this phone</p>`;
 }
 
 async function saveSettingsForm(form) {
@@ -1456,7 +1456,17 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'restore' && t.files[0]) { restoreBackup(t.files[0]); return; }
   if (t.dataset.act === 'window' && S.bankStage) { S.bankStage.window = t.value; render(); return; }
   const settingsForm = t.closest('#settings-form');
-  if (settingsForm) { await saveSettingsForm(settingsForm); if (t.type === 'radio' || t.tagName === 'SELECT') render(); toast('Saved'); return; }
+  if (settingsForm) {
+    await saveSettingsForm(settingsForm);
+    if (t.name === 'inboxUrl' || t.name === 'inboxKey') {
+      render();
+      if (S.settings.inboxUrl && S.settings.inboxKey) { await syncInbox({ quiet: false, connecting: true }); render(); }
+      else toast(t.name === 'inboxUrl' && !S.settings.inboxUrl && t.value ? 'That doesn’t look like a server address' : 'Saved');
+      return;
+    }
+    if (t.type === 'radio' || t.tagName === 'SELECT') render();
+    toast('Saved'); return;
+  }
   const addForm = t.closest('#add-form');
   if (addForm && draft) {
     const prevType = draft.type, prevPay = draft.pay, prevSettle = draft.settle;

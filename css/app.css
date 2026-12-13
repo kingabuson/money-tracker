@@ -315,6 +315,7 @@ button.row:active { background: var(--surface-2); }
 .howto { margin-block-start: 12px; font-size: 14px; color: var(--ink-2); }
 .howto summary { cursor: pointer; padding-block: 6px; font-weight: 500; color: var(--ink); }
 .howto ol, .install ol { padding-inline-start: 20px; margin: 6px 0 0; display: grid; gap: 4px; font-size: 14px; }
+.install ol + p { margin-block-start: 10px; }
 .salary { display: flex; gap: 8px; align-items: center; margin-block: 12px 4px; padding: 10px 12px; border-radius: 14px; background: light-dark(oklch(0.95 0.04 152), oklch(0.3 0.05 152)); font-size: 14px; }
 .salary .i { color: var(--pos); }
 .all-good { display: flex; gap: 8px; align-items: center; margin-block-start: 12px; color: var(--pos); font-weight: 550; font-size: 14px; }
@@ -405,12 +406,12 @@ button.row:active { background: var(--surface-2); }
 .note { text-align: start; }
 .merchant:focus-visible, .note:focus-visible { box-shadow: 0 0 0 2px var(--ink); }
 .chip-btn { inline-size: 44px; block-size: 44px; border-radius: 14px; background: var(--surface-2); display: grid; place-items: center; color: var(--ink-2); flex: none; }
-.cat-grid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: 76px; gap: 6px 4px; margin-inline: -18px; padding: 2px 18px 6px; scroll-padding-inline: 18px; }
+.cat-grid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: 80px; gap: 10px 8px; align-items: start; margin-inline: -18px; padding: 2px 18px 6px; scroll-padding-inline: 18px; }
 .opt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px 4px; margin-block: 12px; }
 .cat-opt { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 2px; border-radius: 14px; cursor: pointer; position: relative; }
 .cat-opt input { position: absolute; opacity: 0; pointer-events: none; }
 .cat-opt .tile { inline-size: 44px; block-size: 44px; border-radius: 16px; transition: box-shadow 0.2s, scale 0.2s var(--ease); }
-.cat-name { font-size: 11.5px; line-height: 1.2; text-align: center; color: var(--ink-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cat-name { font-size: 11.5px; line-height: 1.2; text-align: center; text-wrap: balance; overflow-wrap: normal; word-break: normal; color: var(--ink-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .cat-opt:has(input:checked) .tile { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
 .cat-opt:has(input:checked) .cat-name { color: var(--ink); }
 .cat-opt:has(input:focus-visible) { outline: 2px solid var(--ink); }
