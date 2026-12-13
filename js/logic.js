@@ -82,6 +82,10 @@ export const DEFAULT_SETTINGS = {
   lastBackup: null,
   inboxUrl: '', inboxKey: '', lastSync: null, // bank-message server (worker/)
   potsOpening: 0,
+  bankBalance: null, // paise in Jupiter when last checked; null = not set
+  bankAsOf: null,    // when it was checked (ms); entries added later move it
+  walletBalance: null, walletAsOf: null, // Amazon Pay, checked the same way (walletOpening is the older start figure)
+  potsAsOf: null,    // when potsOpening was checked; later pot moves update it
   balancesFrom: null, // 'YYYY-MM-DD': starting balances are as of this day
 };
 
@@ -261,8 +265,10 @@ export function friendStatus(txns, date, settings) {
 // Amazon Pay balance: a joint wallet topped up (often from the friend's card) and spent by both.
 export const TOPUP_FROM = ['friend', 'me', 'partner'];
 export function walletStatus(txns, settings = {}) {
-  txns = txns.filter(t => inBalances(t, settings));
-  let balance = settings.walletOpening || 0, toppedUp = 0, spent = 0;
+  // A balance checked in the Amazon app wins: only entries added after that moment move it.
+  const checked = settings.walletBalance != null;
+  txns = checked ? txns.filter(t => t.source !== 'bank' && (t.createdAt || 0) > (settings.walletAsOf || 0)) : txns.filter(t => inBalances(t, settings));
+  let balance = checked ? settings.walletBalance : settings.walletOpening || 0, toppedUp = 0, spent = 0;
   for (const t of txns) {
     if (t.type === 'topup') { balance += t.amount; toppedUp += t.amount; }
     else if (t.type === 'expense' && t.account === 'amazon') { balance -= t.amount; spent += t.amount; }
@@ -271,11 +277,39 @@ export function walletStatus(txns, settings = {}) {
   return { balance, toppedUp, spent };
 }
 
+// Money in the Jupiter account: the balance last checked (typed in, or the end of the last
+// statement) plus everything paid in or out of Jupiter that was added after that moment.
+export function bankStatus(txns, settings = {}) {
+  if (settings.bankBalance == null) return { balance: null, asOf: null };
+  const asOf = settings.bankAsOf || 0;
+  let balance = settings.bankBalance;
+  for (const t of txns) {
+    if (t.account !== 'jupiter' || t.source === 'bank' || !((t.createdAt || 0) > asOf)) continue;
+    if (t.type === 'income') balance += t.amount;
+    else if (t.type === 'expense' || t.type === 'topup') balance -= t.amount;
+    else if (t.type === 'settle') balance += t.from === 'me' ? -t.amount : t.amount;
+    else if (t.type === 'iou') balance += t.kind === 'got' || t.kind === 'borrowed' ? t.amount : -t.amount;
+  }
+  return { balance, asOf };
+}
+
+// Closing balance of a statement: on the last day, the line whose balance no other line starts from.
+export function statementEndBalance(lines) {
+  const withBal = lines.filter(l => Number.isInteger(l.balance));
+  if (!withBal.length) return null;
+  const last = withBal.reduce((a, l) => (l.date > a ? l.date : a), '');
+  const day = withBal.filter(l => l.date === last);
+  const starts = new Set(day.map(l => l.balance + (l.dir === 'out' ? l.amount : -l.amount)));
+  const ends = day.filter(l => !starts.has(l.balance));
+  return (ends.length === 1 ? ends[0] : day.at(-1)).balance;
+}
+
 // Jupiter Pots: money moved into a pot is saved, not spent. Starts from the balance typed in
 // Settings and follows "To / From Jupiter Pot" lines in later statements.
 export function potsStatus(txns, settings = {}) {
   let balance = settings.potsOpening || 0;
-  for (const t of txns.filter(t => inBalances(t, settings))) {
+  const since = settings.potsAsOf ? (t) => t.source !== 'bank' && (t.createdAt || 0) > settings.potsAsOf : (t) => inBalances(t, settings);
+  for (const t of txns.filter(since)) {
     if (t.payee !== 'jupiter-pot') continue;
     if (t.type === 'expense') balance += t.amount;
     else if (t.type === 'income') balance -= t.amount;
@@ -367,6 +401,12 @@ function startsWord(hay, m) {
 }
 
 export function categorise(text, rules) {
+  const r = ruleFor(text, rules);
+  return r ? r.category : null;
+}
+
+// The rule that matches, so callers can also use its owner ('house' files Rentomojo as a house cost).
+export function ruleFor(text, rules) {
   const hay = normalise(text);
   if (!hay) return null;
   // Longest match wins so 'amazon prime' rules beat 'amazon'.
@@ -375,7 +415,7 @@ export function categorise(text, rules) {
     const m = normalise(r.match);
     if (m && startsWord(hay, m) && (!best || m.length > best.match.length)) best = { ...r, match: m };
   }
-  return best ? best.category : null;
+  return best;
 }
 
 // Known payee handles → readable names. Generic QR/aggregator handles get a generic label,
@@ -598,7 +638,7 @@ export function uid() {
 //   txn.set    { id, set: { field: value } }  change some fields of one entry, keep the rest
 //   txn.delete { id }
 //   settings.set { set: { key: value } }     known settings only; never the server address or key
-//   rule.put   { match, category }
+//   rule.put   { match, category, owner? }  owner: me | shared | partner | house
 //   person.put { value: { id, name, opening?, note? } }
 //   category.set { id, set: { name?, limit? } }
 const TXN_TYPES = ['expense', 'income', 'topup', 'settle', 'iou'];
@@ -643,8 +683,10 @@ export function applyPatch(state, ops) {
       applied++;
     } else if (op.op === 'rule.put' && typeof op.match === 'string' && op.match.trim() && typeof op.category === 'string') {
       const match = normalise(op.match);
+      const rule = { match, category: op.category };
+      if (['me', 'shared', 'partner', 'house'].includes(op.owner)) rule.owner = op.owner;
       const i = state.rules.findIndex(r => normalise(r.match) === match);
-      if (i >= 0) state.rules[i] = { match, category: op.category }; else state.rules.push({ match, category: op.category });
+      if (i >= 0) state.rules[i] = rule; else state.rules.push(rule);
       meta = true; applied++;
     } else if (op.op === 'person.put' && plain(op.value) && okId(op.value.id) && typeof op.value.name === 'string') {
       const v = { id: op.value.id, name: op.value.name, opening: Number.isInteger(op.value.opening) ? op.value.opening : 0, note: String(op.value.note || '') };

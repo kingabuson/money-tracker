@@ -14,6 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
+const APP_VERSION = 18; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -172,16 +173,19 @@ function viewHome() {
   const house = L.houseStatus(S.txns, S.settings);
   const wallet = L.walletStatus(S.txns, S.settings);
   const pots = L.potsStatus(S.txns, S.settings);
+  const bank = L.bankStatus(S.txns, S.settings);
   const partner = L.partnerBalance(S.txns, S.settings);
   const pb = L.peopleBalances(S.txns, S.people, S.settings);
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'Late night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
-  // Safe to spend per day: what's left of income (or of the budget) after spends and dues.
+  // What you can spend: money in Jupiter plus the Amazon Pay balance. Pots are savings, so
+  // they're shown but not counted. Bills due before the month ends are set aside first.
   const pool = tot.income || limitTotal;
-  const dues = Math.max(0, friend.dueNow) + Math.max(0, house.owed);
-  const left = pool - tot.spent;
-  const perDay = pool ? Math.max(0, Math.floor((left - (tot.income ? dues : 0)) / daysLeft / 100) * 100) : 0;
+  const have = (bank.balance ?? 0) + wallet.balance;
+  const dues = (friend.dueNow > 0 && friend.dueDate <= p.end ? friend.dueNow : 0) + Math.max(0, house.owed);
+  const perDay = Math.max(0, Math.floor((have - dues) / daysLeft / 100) * 100);
+  const walletSpent = S.txns.filter(t => t.type === 'expense' && t.account === 'amazon' && t.date >= p.start && t.date <= p.end).reduce((a, t) => a + t.amount, 0);
 
   // Calendar month, but the salary landed a few days before it starts: say so instead of showing 2000% of income.
   const lateSalary = p.mode !== 'salary' && !S.txns.some(t => t.category === 'salary' && t.date >= p.start && t.date <= p.end)
@@ -201,20 +205,27 @@ function viewHome() {
     <button class="icon-btn" data-go="settings" aria-label="Settings">${icon('settings')}</button>
   </header>
 
-  <section class="hero" aria-label="This month">
+  <section class="hero" aria-labelledby="have-h">
     <div class="hero-top">
-      <p class="hero-label">${basis === 'mine' ? 'You’ve spent' : 'You both spent'}</p>
+      <p class="hero-label" id="have-h">Money you have</p>
       <p class="hero-days">${daysLeft} day${daysLeft === 1 ? '' : 's'} left</p>
     </div>
-    <p class="hero-num">${money(tot.spent)}</p>
-    ${pool ? `<div class="hero-meter ${tot.spent > pool ? 'over' : tot.spent >= pool * S.settings.alertAt / 100 ? 'close' : ''}" aria-hidden="true"><span style="width:${Math.min(100, (tot.spent / pool) * 100)}%"></span></div>
-    <p class="hero-of">${tot.spent > pool * 1.5 ? `${fmt(tot.spent - pool)} more than ${tot.income ? 'income' : 'your limits'} · ${fmt(pool)}` : `${Math.round((tot.spent / pool) * 100)}% of ${tot.income ? 'income' : 'your limits'} · ${fmt(pool)}`}</p>` : `<p class="hero-of">Add your salary or set limits to see what’s left.</p>`}
+    <p class="hero-num">${money(have)}</p>
+    <p class="hero-of">${have - dues > 0 ? `About <b>${fmt(perDay)}</b> a day until ${shortDate(p.end)}` : 'Nothing spare until your next salary'}${dues ? ` · ${fmt(dues)} set aside for bills` : ''}</p>
+    <div class="sources">
+      <button class="source" data-act="${bank.balance == null ? 'bank-set' : 'spend-from'}" data-pay="jupiter:gpay">
+        <span class="source-top">${icon('bank')}<span>Jupiter</span></span>
+        <span class="source-num">${bank.balance == null ? '—' : fmt(bank.balance)}</span>
+        <span class="source-sub">${bank.balance == null ? 'Add your balance' : 'Spend from here'}</span>
+      </button>
+      <button class="source" data-act="spend-from" data-pay="amazon">
+        <span class="source-top">${icon('transfer')}<span>Amazon Pay</span></span>
+        <span class="source-num">${fmt(wallet.balance)}</span>
+        <span class="source-sub">${walletSpent ? `${fmt(walletSpent)} spent this month` : 'Spend from here'}</span>
+      </button>
+    </div>
+    ${pots.balance || S.settings.potsOpening ? `<a class="hero-pots" href="#settings">${icon('target')}<span>Jupiter Pots <b>${fmt(pots.balance)}</b></span><span class="hero-pots-note">Saved, not counted</span></a>` : ''}
     ${lateSalary ? `<div class="hero-note"><p>Your salary came on ${shortDate(lateSalary.date)}, just before this month, so it isn’t counted here.</p><button class="btn sm" data-act="month-salary">Count from salary day</button></div>` : ''}
-    <dl class="kpis">
-      <div><dt>Income</dt><dd>${fmt(tot.income, { compact: true })}</dd></div>
-      <div><dt>Left</dt><dd class="${pool && left < 0 ? 'neg' : ''}">${pool ? fmt(left, { compact: true }) : '—'}</dd></div>
-      <div><dt>Safe to spend a day</dt><dd>${pool ? fmt(perDay) : '—'}</dd></div>
-    </dl>
   </section>
 
   <div class="quick">
@@ -222,26 +233,22 @@ function viewHome() {
     <button class="quick-btn" data-act="paste-sms">${icon('clipboard')}<span>Paste SMS</span></button>
   </div>
 
+  <section class="card pad month" aria-labelledby="month-h">
+    <div class="month-top"><h2 id="month-h">${basis === 'mine' ? 'You’ve spent' : 'You both spent'}</h2><p class="month-num">${fmt(tot.spent)}</p></div>
+    ${pool ? `<div class="meter ${tot.spent > pool ? 'over' : tot.spent >= pool * S.settings.alertAt / 100 ? 'close' : 'ok'}" aria-hidden="true"><span style="width:${Math.min(100, (tot.spent / pool) * 100)}%"></span></div>
+    <p class="month-of">${tot.spent > pool ? `${fmt(tot.spent - pool)} more than` : `${fmt(pool - tot.spent)} left of`} ${tot.income ? 'income' : 'your limits'} · ${fmt(pool)}</p>` : '<p class="month-of">Add your salary or set limits to compare.</p>'}
+  </section>
+
   ${alerts.length ? `<section class="alerts" aria-label="Alerts"><ul role="list">${alerts.join('')}</ul></section>` : ''}
 
   <section aria-labelledby="bal-h">
-    <div class="sec-head"><h2 id="bal-h">Balances</h2></div>
+    <div class="sec-head"><h2 id="bal-h">Who owes what</h2></div>
     <div class="hscroll balances">
       <button class="bal" data-act="friend-detail">
         <span class="bal-top">${icon('card')}<span>${h(n.friend)}’s card</span></span>
         <span class="bal-num">${fmt(friend.total)}</span>
         <span class="bal-sub">${friend.total <= 0 ? 'All paid back' : friend.dueNow > 0 ? `${fmt(friend.dueNow)} due ${shortDate(friend.dueDate)}` : `Bill on ${shortDate(friend.nextBill)}`}</span>
       </button>
-      <button class="bal" data-act="wallet">
-        <span class="bal-top">${icon('transfer')}<span>Amazon Pay</span></span>
-        <span class="bal-num">${fmt(wallet.balance)}</span>
-        <span class="bal-sub">Shared wallet · tap to top up</span>
-      </button>
-      ${pots.balance || S.settings.potsOpening ? `<a class="bal" href="#settings">
-        <span class="bal-top">${icon('target')}<span>Jupiter Pots</span></span>
-        <span class="bal-num">${fmt(pots.balance)}</span>
-        <span class="bal-sub">Saved · not counted as spend</span>
-      </a>` : ''}
       <button class="bal" data-act="house-detail">
         <span class="bal-top">${icon('rent')}<span>${h(n.house)}</span></span>
         <span class="bal-num ${house.owed < 0 ? 'pos' : ''}">${fmt(Math.abs(house.owed))}</span>
@@ -500,7 +507,7 @@ function viewBank() {
   <section aria-labelledby="rules-h">
     <div class="sec-head"><h2 id="rules-h">Auto-category rules</h2><button class="link" data-act="rule">Add rule</button></div>
     <details class="card rules"><summary>${S.rules.length} rules: if the bank text contains… use category</summary>
-      <ul role="list">${S.rules.map((r, i) => `<li><button class="rule" data-act="rule" data-i="${i}"><span class="rule-m">${h(r.match)}</span>${icon('arrow-r')}<span>${h(ruleLabel(r.category))}</span></button></li>`).join('')}</ul>
+      <ul role="list">${S.rules.map((r, i) => `<li><button class="rule" data-act="rule" data-i="${i}"><span class="rule-m">${h(r.match)}</span>${icon('arrow-r')}<span>${h(ruleLabel(r.category))}${r.owner === 'house' ? ` · for ${h(names().house)}` : r.owner === 'shared' ? ' · shared' : ''}</span></button></li>`).join('')}</ul>
     </details>
   </section>`;
 }
@@ -619,6 +626,11 @@ async function runImport() {
     bankDupes: rec.bankDupes.slice(0, 10), salary: salaryLine ? { amount: salaryLine.amount, date: salaryLine.date } : null,
   };
   await db.setMeta('lastImport', S.lastImport);
+  // The statement's closing balance is the new Jupiter balance, as of now.
+  const end = L.statementEndBalance(st.lines);
+  const lastDay = st.lines.reduce((a, l) => (l.date > a ? l.date : a), '');
+  const checked = S.settings.bankAsOf ? L.iso(new Date(S.settings.bankAsOf)) : '';
+  if (end != null && lastDay >= checked) { S.settings.bankBalance = end; S.settings.bankAsOf = Date.now(); } // an older statement never overrides a newer balance
   await saveMeta();
   S.bankStage = null;
   render();
@@ -627,10 +639,12 @@ async function runImport() {
 
 function txnFromLine(l, isSalary, now) {
   const text = l.narration + ' ' + l.merchant + ' ' + (l.payee || '');
-  let category = isSalary ? 'salary' : L.categorise(text, S.rules);
+  const rule = isSalary ? null : L.ruleFor(text, S.rules);
+  let category = isSalary ? 'salary' : rule?.category || null;
   const t = { id: L.uid(), date: l.date, amount: l.amount, merchant: l.merchant, payee: l.payee, narration: l.narration, account: 'jupiter', paidBy: 'me', owner: 'me', source: 'bank', bankLine: l.id, createdAt: now };
   t.method = /^TO (INTL\. )?ECM/i.test(l.narration) ? 'card' : l.payee && l.payee.includes('@') ? 'upi' : 'bank';
   applyKind(t, category, l.dir);
+  if (rule?.owner && t.type === 'expense') t.owner = rule.owner;
   return t;
 }
 
@@ -645,8 +659,10 @@ function txnFromSms(m) {
   const merchant = pot ? (p.dir === 'in' ? 'From Jupiter Pot' : 'To Jupiter Pot') : (vpa && L.brandOf(vpa)) || p.merchant || (vpa ? vpa.split('@')[0] : 'Bank message');
   const t = { id: L.uid(), date: smsDate(m.text, m.at), amount: p.amount, merchant, payee: pot ? 'jupiter-pot' : vpa, narration: m.text.slice(0, 240), account: 'jupiter', paidBy: 'me', owner: 'me', source: 'sms', smsId: m.id, smsRef: smsRef(m.text), method: vpa ? 'upi' : 'bank', createdAt: Date.now() };
   if (wallet) Object.assign(t, { account: 'amazon', paidBy: 'wallet', owner: 'shared', method: 'wallet' });
-  const category = pot ? 'transfer' : L.categorise(`${m.text} ${merchant} ${vpa}`, S.rules);
-  return applyKind(t, category, p.dir);
+  const rule = pot ? null : L.ruleFor(`${m.text} ${merchant} ${vpa}`, S.rules);
+  applyKind(t, pot ? 'transfer' : rule?.category || null, p.dir);
+  if (rule?.owner && t.type === 'expense') t.owner = rule.owner;
+  return t;
 }
 
 let syncing = null, lastTry = 0;
@@ -666,6 +682,7 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
     const patched = [];
     let fixes = 0;
     for (const pt of patches) {
+      if (pt.minApp > APP_VERSION) continue; // needs a newer Pocket: leave it on the server until this copy updates
       const r = L.applyPatch(S, pt.ops);
       if (r.put.length) await db.put('txns', ...r.put);
       if (r.del.length) await db.del('txns', ...r.del);
@@ -782,7 +799,7 @@ function viewSettings() {
     </section>
     <section class="card pad">
       <h2 class="card-h">Amazon Pay (shared wallet)</h2>
-      <label class="field"><span>Balance when you started (₹)</span><input name="walletOpening" type="number" inputmode="decimal" step="0.01" value="${(s.walletOpening || 0) / 100 || ''}" placeholder="0"></label>
+      <label class="field"><span>Balance right now (₹)</span><input name="walletBalance" type="number" inputmode="decimal" step="0.01" min="0" value="${L.walletStatus(S.txns, s).balance / 100}" placeholder="Check the Amazon app"></label>
       <p class="muted">Top-ups go in with <b>+ → Top up</b>. Spends paid with <b>Amazon bal.</b> come out of it and default to shared.</p>
     </section>
     <section class="card pad">
@@ -793,9 +810,11 @@ function viewSettings() {
       ${s.inboxUrl && s.inboxKey ? '<button type="button" class="btn ghost sync-now" data-act="sync-now">Check now</button>' : ''}
     </section>
     <section class="card pad">
-      <h2 class="card-h">Jupiter Pots</h2>
-      <label class="field"><span>In your pots right now (₹)</span><input name="potsOpening" type="number" inputmode="decimal" step="0.01" min="0" value="${(s.potsOpening || 0) / 100 || ''}" placeholder="0"></label>
-      <p class="muted">Moves to and from pots in later statements update it. They’re savings, so they never count as spend.</p>
+      <h2 class="card-h">Jupiter</h2>
+      <label class="field"><span>In your account right now (₹)</span><input name="bankBalance" type="number" inputmode="decimal" step="0.01" value="${L.bankStatus(S.txns, s).balance == null ? '' : L.bankStatus(S.txns, s).balance / 100}" placeholder="Check the Jupiter app"></label>
+      <p class="muted">Every spend, top-up and payment from Jupiter after this updates it, and so does importing a statement. If it drifts, type what Jupiter shows.</p>
+      <label class="field"><span>In your pots right now (₹)</span><input name="potsOpening" type="number" inputmode="decimal" step="0.01" min="0" value="${L.potsStatus(S.txns, s).balance / 100 || ''}" placeholder="0"></label>
+      <p class="muted">Moves to and from pots update it. They’re savings, so they never count as spend or as money you have.</p>
     </section>
     <section class="card pad">
       <h2 class="card-h">Starting balances</h2>
@@ -834,9 +853,15 @@ async function saveSettingsForm(form) {
   s.friendDueDay = Math.min(28, Math.max(1, Number(fd.get('friendDueDay')) || 8));
   const ho = L.toPaise(fd.get('houseOpening') || 0);
   s.houseOpening = fd.get('houseDir') === 'owed' ? -Math.abs(ho) : Math.abs(ho);
-  s.walletOpening = Math.max(0, L.toPaise(fd.get('walletOpening') || 0));
+  const wb = String(fd.get('walletBalance') ?? '').trim();
+  if (wb !== '' && L.toPaise(wb) !== L.walletStatus(S.txns, s).balance) { s.walletBalance = Math.max(0, L.toPaise(wb)); s.walletAsOf = Date.now(); }
   s.balancesFrom = fd.get('balancesFrom') || null;
-  s.potsOpening = Math.max(0, L.toPaise(fd.get('potsOpening') || 0));
+  const po = Math.max(0, L.toPaise(fd.get('potsOpening') || 0));
+  if (po !== L.potsStatus(S.txns, s).balance) { s.potsOpening = po; s.potsAsOf = Date.now(); }
+  // Only a changed number resets the balance: re-saving the shown value must not drop later spends.
+  const bb = String(fd.get('bankBalance') ?? '').trim(), cur = L.bankStatus(S.txns, s).balance;
+  if (bb === '' && cur != null) { delete s.bankBalance; delete s.bankAsOf; }
+  else if (bb !== '' && L.toPaise(bb) !== cur) { s.bankBalance = L.toPaise(bb); s.bankAsOf = Date.now(); }
   const inboxUrl = String(fd.get('inboxUrl') || '').trim();
   s.inboxUrl = /^https:\/\/[^\s/]+(\/.*)?$/.test(inboxUrl) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(inboxUrl) ? inboxUrl : '';
   s.inboxKey = String(fd.get('inboxKey') || '').trim();
@@ -1449,6 +1474,8 @@ document.addEventListener('click', async (e) => {
     case 'rule-del': S.rules.splice(Number(el.dataset.i), 1); await saveMeta(); await closeSheet(); render(); toast('Rule deleted'); break;
     case 'stage-cancel': S.bankStage = null; render(); break;
     case 'wallet': openAdd({ type: 'topup', from: 'friend' }); break;
+    case 'spend-from': openAdd({ type: 'expense', pay: el.dataset.pay, ...(el.dataset.pay === 'amazon' ? { owner: 'shared' } : {}) }); break;
+    case 'bank-set': location.hash = '#settings'; requestAnimationFrame(() => document.querySelector('[name="bankBalance"]')?.focus()); break;
     case 'review-rest': {
       const rest = S.txns.filter(t => t.needsReview);
       confirmSheet('Keep the rest as they are?', `${rest.length} lines keep their best-guess category (most go to Other). You can still change any of them in Activity.`, 'Keep them', async () => {
@@ -1562,6 +1589,8 @@ document.addEventListener('submit', async (e) => {
     const fd = new FormData(f);
     const r = { match: L.normalise(fd.get('match')), category: fd.get('category') };
     if (!r.match) return;
+    const old = f.dataset.i !== '' ? S.rules[Number(f.dataset.i)] : null;
+    if (old?.owner) r.owner = old.owner; // keep "for the house" when only the words or category change
     if (f.dataset.i !== '') S.rules[Number(f.dataset.i)] = r; else S.rules.push(r);
     await saveMeta(); await closeSheet(); render(); toast('Rule saved');
   } else if (f.id === 'person-form') {

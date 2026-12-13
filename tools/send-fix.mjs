@@ -5,7 +5,8 @@
 //   node tools/send-fix.mjs fix.json --local    only update the Mac copy
 //   node tools/send-fix.mjs fix.json --server http://localhost:8787 --keys worker/.dev.vars --backup copy.json   (testing)
 //
-// fix.json: { "note": "what this is", "ops": [ ... ] }  (ops are listed in js/logic.js → applyPatch)
+// fix.json: { "note": "what this is", "minApp": 18, "ops": [ ... ] }  (ops: js/logic.js → applyPatch;
+//           minApp: the APP_VERSION in js/app.js the fix needs, so an older copy on the phone leaves it waiting)
 // The server key is read from private/server-keys.txt (ADMIN_KEY=...) and never printed.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +40,7 @@ if (!local) {
   const keys = fs.readFileSync(keysPath, 'utf8');
   const key = (keys.match(/^ADMIN_KEY=(.+)$/m) || [])[1]?.trim();
   if (!key) { console.error('No ADMIN_KEY in private/server-keys.txt'); process.exit(1); }
-  const res = await fetch(server.replace(/\/+$/, '') + '/patch', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ note: fix.note || '', ops: fix.ops }) });
+  const res = await fetch(server.replace(/\/+$/, '') + '/patch', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ note: fix.note || '', ops: fix.ops, minApp: fix.minApp }) });
   const out = await res.json().catch(() => ({}));
   if (!res.ok) { console.error('Server refused:', res.status, out.error || ''); process.exit(1); }
   console.log(`Queued for the phone: ${out.ops} ops (id ${out.id}). It applies the next time Pocket opens.`);

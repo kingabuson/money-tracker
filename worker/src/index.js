@@ -86,7 +86,8 @@ export default {
       // Time-ordered id: 12 hex digits of milliseconds + 12 random, so the app applies them in order.
       const rnd = [...crypto.getRandomValues(new Uint8Array(6))].map(x => x.toString(16).padStart(2, '0')).join('');
       const id = Date.now().toString(16).padStart(12, '0') + rnd;
-      await env.INBOX.put('p:' + id, JSON.stringify({ id, note: String(body.note || '').slice(0, 200), ops: body.ops, at: Date.now() }), { expirationTtl: PATCH_TTL });
+      const minApp = Number.isInteger(body.minApp) && body.minApp > 0 ? body.minApp : undefined; // older apps leave it waiting
+      await env.INBOX.put('p:' + id, JSON.stringify({ id, note: String(body.note || '').slice(0, 200), ops: body.ops, minApp, at: Date.now() }), { expirationTtl: PATCH_TTL });
       return json({ ok: true, id, ops: body.ops.length }, 200);
     }
 

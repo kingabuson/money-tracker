@@ -234,3 +234,40 @@ test('corrections apply only allowed changes', () => {
   L.applyPatch(state, [{ op: 'txn.delete', id: 'b' }]);
   assert.equal(state.txns.length, 1);
 });
+
+test('bank balance follows Jupiter entries added after it was checked', () => {
+  const settings = { bankBalance: 100000, bankAsOf: 1000 };
+  const txns = [
+    { type: 'expense', account: 'jupiter', amount: 20000, createdAt: 2000 },
+    { type: 'expense', account: 'jupiter', amount: 50000, createdAt: 500 },
+    { type: 'expense', account: 'amazon', amount: 7000, createdAt: 2000 },
+    { type: 'income', account: 'jupiter', amount: 30000, createdAt: 2000 },
+    { type: 'topup', account: 'jupiter', amount: 10000, createdAt: 2000 },
+    { type: 'settle', account: 'jupiter', from: 'me', amount: 5000, createdAt: 2000 },
+    { type: 'expense', account: 'jupiter', amount: 9000, createdAt: 3000, source: 'bank' },
+  ];
+  assert.equal(L.bankStatus(txns, settings).balance, 95000);
+  assert.equal(L.bankStatus(txns, {}).balance, null);
+});
+
+test('statement closing balance follows the chain on the last day', () => {
+  const lines = [
+    { date: '2026-12-13', dir: 'out', amount: 25100, balance: 68307 },
+    { date: '2026-12-13', dir: 'out', amount: 15500, balance: 93407 },
+    { date: '2026-12-12', dir: 'out', amount: 100, balance: 8907 },
+    { date: '2026-12-13', dir: 'out', amount: 32051, balance: 36256 },
+    { date: '2026-12-13', dir: 'in', amount: 100000, balance: 108907 },
+  ];
+  assert.equal(L.statementEndBalance(lines), 36256);
+});
+
+test('Amazon Pay and Pots follow a balance checked in their apps', () => {
+  const txns = [
+    { type: 'expense', account: 'amazon', amount: 1000, createdAt: 50 },
+    { type: 'expense', account: 'amazon', amount: 2000, createdAt: 200 },
+    { type: 'topup', account: 'friend', amount: 5000, createdAt: 300 },
+    { type: 'expense', account: 'jupiter', payee: 'jupiter-pot', amount: 4000, createdAt: 300, date: '2026-12-14' },
+  ];
+  assert.equal(L.walletStatus(txns, { walletBalance: 10000, walletAsOf: 100 }).balance, 13000);
+  assert.equal(L.potsStatus(txns, { potsOpening: 200000, potsAsOf: 100 }).balance, 204000);
+});
