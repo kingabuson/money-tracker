@@ -1,0 +1,14 @@
+Account Statement,,,,,,,,
+Name,Sample Person,,,,,,,
+Account Number,XXXXXXXX0000,,,,,,,
+,,,,,,,,
+Date,Value Date,Particulars,Tran Type,Cheque Details,Withdrawals,Deposits,Balance,Dr/Cr
+27/11/2026,27/11/2026,NFT/ACME SOFTWARE PVT/HDFCH00000000001/HDFC BANK,TFR,,,"70,000.00","70,500.00",Cr
+28/11/2026,28/11/2026,"UPIOUT/600000000001/swiggy.stores@ax
+b/Pay fo/1111",TFR,,320.50,,"70,179.50",Cr
+29/11/2026,29/11/2026,UPIOUT/600000000002/netflixupi@hdfcbank/Netflix/2222,TFR,,149.00,,"70,030.50",Cr
+01/12/2026,01/12/2026,UPIOUT/600000000003/samplefriend@okaxis/rent share/3333,TFR,,"5,000.00",,"65,030.50",Cr
+02/12/2026,02/12/2026,UPIOUT/600000000004/paytmqr1abcd@paytm/Pay/4444,TFR,,250.00,,"64,780.50",Cr
+02/12/2026,02/12/2026,UPIOUT/600000000005/paytmqr1abcd@paytm/Pay/4444,TFR,,250.00,,"64,530.50",Cr
+05/12/2026,05/12/2026,IFN/JUPITER Transfer to pot,TFR,,"2,000.00",,"62,530.50",Cr
+10/12/2026,10/12/2026,UPI IN/600000000006/samplefriend@okaxis/back/5555,TFR,,,"1,000.00","63,530.50",Cr

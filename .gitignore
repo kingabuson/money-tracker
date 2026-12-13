@@ -1,0 +1,12 @@
+# Real financial data never goes into git or onto the web.
+*.xlsx
+*.xls
+*.pdf
+*.csv
+!tests/fixtures/*.csv
+private/
+*.json.bak
+money-backup-*.json
+.DS_Store
+node_modules/
+.claude/

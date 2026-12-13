@@ -1,0 +1,160 @@
+// Unit tests for the money logic. Run: node --test tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as L from '../js/logic.js';
+
+const S = { ...L.DEFAULT_SETTINGS };
+const exp = (o) => ({ id: L.uid(), type: 'expense', account: 'jupiter', paidBy: 'me', owner: 'me', category: 'food', ...o });
+
+test('amounts are integer paise and display sensibly', () => {
+  assert.equal(L.toPaise('1,234.50'), 123450);
+  assert.equal(L.toPaise('₹ 99'), 9900);
+  assert.equal(L.fmt(8499), '₹84.99');          // small amounts keep paise
+  assert.equal(L.fmt(7877842), '₹78,778');      // big figures read whole
+  assert.equal(L.fmt(-50000), '−₹500');
+});
+
+test('salary month runs from the second-last working day', () => {
+  assert.equal(L.secondLastWorkingDay(2026, 10), '2026-11-27'); // Nov 2026: Mon 30th is last
+  assert.equal(L.secondLastWorkingDay(2026, 11), '2026-12-30');
+  const p = L.budgetPeriod('2026-12-13', S);
+  assert.deepEqual([p.start, p.end], ['2026-11-27', '2026-12-29']);
+  // A salary that lands two days early moves the start of the month with it.
+  const early = [{ type: 'income', category: 'salary', date: '2026-12-28', amount: 1 }];
+  assert.equal(L.budgetPeriod('2026-12-29', S, early).start, '2026-12-28');
+  const cal = L.budgetPeriod('2026-12-13', { ...S, monthMode: 'calendar' });
+  assert.deepEqual([cal.start, cal.end], ['2026-12-01', '2026-12-31']);
+});
+
+test('friend card: bill on the 21st, due on the 8th, unbilled spends wait', () => {
+  assert.deepEqual(L.friendCycle('2026-12-13', 21), { start: '2026-11-22', end: '2026-12-21' });
+  const txns = [
+    exp({ account: 'friend', amount: 50000, date: '2026-11-10' }),               // on the 21 Nov bill
+    exp({ account: 'friend', amount: 100000, date: '2026-11-25' }),              // next bill
+    exp({ account: 'friend', amount: 20000, date: '2026-11-12', paidBy: 'partner' }),
+  ];
+  const f = L.friendStatus(txns, '2026-12-05', S);
+  assert.equal(f.total, 170000);
+  assert.equal(f.dueNow, 70000);
+  assert.equal(f.dueDate, '2026-12-08');
+  assert.deepEqual(f.owed, { me: 150000, partner: 20000 });
+  const settled = [...txns, { type: 'settle', settle: 'friend', from: 'me', amount: 50000, date: '2026-12-01' }];
+  assert.equal(L.friendStatus(settled, '2026-12-05', S).owed.me, 100000);
+  assert.equal(L.friendStatus(txns, '2026-12-09', S).overdue, true);
+});
+
+test('house: carried credit and house spends I covered come off the bill', () => {
+  const settings = { ...S, houseOpening: -330000 }; // housemate owed me ₹3,300
+  const spends = [260, 240, 170, 4184, 384, 195, 200, 600, 220, 323, 310, 252].map((r, i) =>
+    exp({ owner: 'house', category: 'groceries', amount: r * 100, date: `2026-12-${String(i + 1).padStart(2, '0')}` }));
+  let h = L.houseStatus(spends, settings);
+  assert.equal(h.owed, -1063800); // housemate owes me ₹10,638
+  assert.equal(h.coveredByMe, 733800);
+  // House spends are not my spend.
+  assert.equal(L.spendAmount(spends[0]), 0);
+  // Two months of rent arrive as bills; the credit comes off.
+  const bills = [exp({ account: 'house', category: 'rent', amount: 1500000, date: '2026-11-30' }), exp({ account: 'house', category: 'rent', amount: 1500000, date: '2026-12-31' })];
+  h = L.houseStatus([...spends, ...bills], settings);
+  assert.equal(h.owed, 3000000 - 1063800);
+});
+
+test('partner split is 50/50 for shared spends', () => {
+  const txns = [
+    exp({ owner: 'shared', amount: 100000, date: '2026-12-01' }),                     // partner owes 500
+    exp({ owner: 'shared', amount: 40000, paidBy: 'partner', date: '2026-12-02' }),   // I owe 200
+    exp({ owner: 'partner', amount: 30000, date: '2026-12-03' }),                     // partner owes 300
+  ];
+  assert.equal(L.partnerBalance(txns), 60000);
+  assert.equal(L.spendAmount(txns[0]), 50000);
+  assert.equal(L.spendAmount(txns[0], 'all'), 100000);
+  txns.push({ type: 'settle', settle: 'partner', from: 'partner', amount: 60000, date: '2026-12-04' });
+  assert.equal(L.partnerBalance(txns), 0);
+});
+
+test('people: lent, borrowed and repaid', () => {
+  const people = [{ id: 'a', name: 'A', opening: 225000 }, { id: 'b', name: 'B', opening: -6500000 }];
+  const txns = [
+    { type: 'iou', person: 'a', kind: 'got', amount: 25000 },
+    { type: 'iou', person: 'b', kind: 'repaid', amount: 1000000 },
+  ];
+  assert.deepEqual(L.peopleBalances(txns, people), { a: 200000, b: -5500000 });
+});
+
+test('budget alerts: close at the alert %, over at 100%', () => {
+  assert.equal(L.budgetState(7900, 10000, 80).level, 'ok');
+  assert.equal(L.budgetState(8000, 10000, 80).level, 'close');
+  assert.equal(L.budgetState(10000, 10000, 80).level, 'over');
+  assert.equal(L.budgetState(10000, 0).level, 'none');
+});
+
+test('categorise: longest rule wins', () => {
+  const rules = [{ match: 'amazon', category: 'shopping' }, { match: 'amazon prime', category: 'subscriptions' }];
+  assert.equal(L.categorise('TO ECM/1/AMAZON PRIME PMTS', rules), 'subscriptions');
+  assert.equal(L.categorise('amazon pay', rules), 'shopping');
+  assert.equal(L.categorise('nothing here', rules), null);
+});
+
+test('narration parsing finds brands, people and pots', () => {
+  assert.equal(L.parseNarration('UPIOUT/600000000001/swiggy.stores@axb/Pay fo/1111').merchant, 'Swiggy');
+  const p = L.parseNarration('UPIOUT/600000000003/samplefriend@okaxis/rent share/3333');
+  assert.equal(p.merchant, 'Samplefriend');
+  assert.equal(p.payee, 'samplefriend@okaxis');
+  assert.equal(L.parseNarration('IFN/JUPITER Transfer to pot').merchant, 'To Jupiter Pot');
+  assert.equal(L.parseNarration('UPIOUT/1/9876543210@ybl/x/1').merchant, 'UPI ··3210');
+  assert.equal(L.looksLikePerson({ payee: 'samplefriend@okaxis', merchant: 'Samplefriend' }), true);
+  assert.equal(L.looksLikePerson({ payee: 'swiggy.stores@axb', merchant: 'Swiggy' }), false);
+});
+
+test('reconcile: matches within 3 days, flags missing and doubles', () => {
+  const lines = [
+    { id: 'l1', date: '2026-12-02', amount: 25000, dir: 'out', narration: 'UPIOUT/1/cafe@okicici/x' },
+    { id: 'l2', date: '2026-12-03', amount: 9900, dir: 'out', narration: 'UPIOUT/2/shop@okicici/x' },
+    { id: 'l3', date: '2026-12-05', amount: 4000, dir: 'out', narration: 'UPIOUT/3/tea@okicici/x' },
+    { id: 'l4', date: '2026-12-05', amount: 4000, dir: 'out', narration: 'UPIOUT/3/tea@okicici/x' },
+  ];
+  const txns = [
+    exp({ id: 'm1', amount: 25000, date: '2026-12-01', merchant: 'Cafe' }),   // matches l1
+    exp({ id: 'm2', amount: 25000, date: '2026-12-02', merchant: 'Cafe' }),   // same spend entered twice
+    exp({ id: 'm3', amount: 77700, date: '2026-12-04', merchant: 'Gift' }),   // not in bank
+    exp({ id: 'm4', amount: 30000, date: '2026-12-04', account: 'friend' }), // other account: ignored
+  ];
+  const r = L.reconcile(lines, txns);
+  assert.equal(r.matched.length, 1);
+  assert.equal(r.matched[0].line.id, 'l1');
+  assert.deepEqual(r.doubles.map(d => d.txn.id).concat(r.matched.map(m => m.txn.id)).sort(), ['m1', 'm2']);
+  assert.deepEqual(r.missing.map(t => t.id), ['m3']);
+  assert.deepEqual(r.newLines.map(l => l.id), ['l2', 'l3', 'l4']);
+  assert.equal(r.bankDupes.length, 1);
+});
+
+test('salary: the steady big monthly sender, without hardcoding the employer', () => {
+  const mk = (date, amount, payee) => ({ date, amount, dir: 'in', narration: 'NFT/X', merchant: payee, payee });
+  const lines = [
+    mk('2026-09-29', 7000000, 'acme'), mk('2026-10-29', 7060000, 'acme'), mk('2026-11-27', 7060000, 'acme'),
+    mk('2026-10-05', 1500000, 'friend'), mk('2026-12-01', 2000000, 'friend'),
+  ];
+  const s = L.findSalary(lines);
+  assert.equal(s.sender, 'acme');
+  assert.equal(s.lines.length, 3);
+});
+
+test('subscriptions: brand repeats are high confidence, people are left out', () => {
+  const months = ['2026-09-29', '2026-10-29', '2026-11-28'];
+  const txns = [
+    ...months.map(d => exp({ amount: 14900, date: d, merchant: 'Netflix', payee: 'netflixupi@hdfcbank', category: 'subscriptions' })),
+    ...months.map(d => exp({ amount: 500000, date: d, merchant: 'Samplefriend', payee: 'samplefriend@okaxis', category: 'other' })),
+    ...['2026-05-01', '2026-06-01', '2026-07-01'].map(d => exp({ amount: 9900, date: d, merchant: 'Oldapp', category: 'other' })), // stopped
+    exp({ amount: 100, date: '2026-12-01', merchant: 'Z' }),
+  ];
+  const r = L.detectRecurring(txns);
+  assert.deepEqual(r.map(x => [x.merchant, x.confidence]), [['Netflix', 'high']]);
+  assert.equal(r[0].monthly, 14900);
+});
+
+test('bank SMS paste', () => {
+  const s = L.parseBankSms('Rs.320.50 debited from A/c XX0000 on 13-12-26 to VPA swiggy.stores@axb (UPI Ref 600000000001).');
+  assert.equal(s.amount, 32050);
+  assert.equal(s.dir, 'out');
+  assert.equal(s.merchant, 'Swiggy');
+  assert.equal(L.parseBankSms('INR 1,000.00 credited to A/c XX0000').dir, 'in');
+});

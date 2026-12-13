@@ -1,0 +1,533 @@
+// Pure logic: no DOM, no storage. Amounts are integer paise. Dates are 'YYYY-MM-DD'.
+
+export const ACCOUNTS = {
+  jupiter: { name: 'Jupiter', short: 'Jupiter' },
+  amazon: { name: 'Amazon Pay balance', short: 'Amazon Pay bal.' },
+  friend: { name: "Friend's card", short: "Friend's card" },
+  cash: { name: 'Cash', short: 'Cash' },
+  house: { name: 'House bill', short: 'House bill' },
+};
+
+export const METHODS = {
+  gpay: 'Google Pay',
+  amazonupi: 'Amazon Pay UPI',
+  upi: 'UPI',
+  card: 'Debit card',
+  bank: 'Bank transfer',
+};
+
+// "Paid with" choices shown in quick add. Each maps to an account + method.
+export const PAY_OPTIONS = [
+  { id: 'jupiter:gpay', account: 'jupiter', method: 'gpay', label: 'GPay', sub: 'Jupiter' },
+  { id: 'jupiter:amazonupi', account: 'jupiter', method: 'amazonupi', label: 'Amazon UPI', sub: 'Jupiter' },
+  { id: 'jupiter:card', account: 'jupiter', method: 'card', label: 'Card', sub: 'Jupiter' },
+  { id: 'friend', account: 'friend', method: null, label: "Friend's card", sub: 'Owed' },
+  { id: 'amazon', account: 'amazon', method: null, label: 'Amazon bal.', sub: 'Wallet' },
+  { id: 'house', account: 'house', method: null, label: 'House bill', sub: 'Owed' },
+  { id: 'cash', account: 'cash', method: null, label: 'Cash', sub: '' },
+];
+
+export const DEFAULT_CATEGORIES = [
+  { id: 'food', name: 'Food & dining', icon: 'food', limit: 0 },
+  { id: 'groceries', name: 'Groceries', icon: 'groceries', limit: 0 },
+  { id: 'transport', name: 'Transport', icon: 'transport', limit: 0 },
+  { id: 'shopping', name: 'Shopping', icon: 'shopping', limit: 0 },
+  { id: 'bills', name: 'Bills & utilities', icon: 'bills', limit: 0 },
+  { id: 'rent', name: 'Rent', icon: 'rent', limit: 0 },
+  { id: 'subscriptions', name: 'Subscriptions', icon: 'subscriptions', limit: 0 },
+  { id: 'entertainment', name: 'Entertainment', icon: 'entertainment', limit: 0 },
+  { id: 'health', name: 'Health', icon: 'health', limit: 0 },
+  { id: 'personal', name: 'Personal care', icon: 'personal', limit: 0 },
+  { id: 'gifts', name: 'Gifts', icon: 'gifts', limit: 0 },
+  { id: 'family', name: 'Family', icon: 'family', limit: 0 },
+  { id: 'kuri', name: 'Kuri (chit fund)', icon: 'kuri', limit: 0 },
+  { id: 'other', name: 'Other', icon: 'other', limit: 0 },
+];
+
+// System categories: never budgeted, never counted as spend.
+export const SYSTEM_CATEGORIES = [
+  { id: 'salary', name: 'Salary', icon: 'salary', system: true, income: true },
+  { id: 'income', name: 'Other income', icon: 'income', system: true, income: true },
+  { id: 'transfer', name: 'Transfers & savings', icon: 'transfer', system: true },
+];
+
+export const DEFAULT_RULES = [
+  ['swiggy', 'food'], ['zomato', 'food'], ['eatsure', 'food'], ['dominos', 'food'], ['starbucks', 'food'], ['mcdonald', 'food'], ['kfc', 'food'], ['cafe', 'food'], ['restaurant', 'food'],
+  ['blinkit', 'groceries'], ['zepto', 'groceries'], ['bigbasket', 'groceries'], ['instamart', 'groceries'], ['dmart', 'groceries'], ['jiomart', 'groceries'], ['grofers', 'groceries'],
+  ['uber', 'transport'], ['ola', 'transport'], ['rapido', 'transport'], ['irctc', 'transport'], ['metro', 'transport'], ['fastag', 'transport'], ['petrol', 'transport'], ['fuel', 'transport'], ['indigo', 'transport'],
+  ['amazon', 'shopping'], ['flipkart', 'shopping'], ['myntra', 'shopping'], ['ajio', 'shopping'], ['nykaa', 'personal'], ['meesho', 'shopping'], ['decathlon', 'shopping'],
+  ['netflix', 'subscriptions'], ['spotify', 'subscriptions'], ['youtube', 'subscriptions'], ['hotstar', 'subscriptions'], ['primevideo', 'subscriptions'], ['apple.com', 'subscriptions'], ['google play', 'subscriptions'], ['icloud', 'subscriptions'], ['claude', 'subscriptions'], ['openai', 'subscriptions'],
+  ['airtel', 'bills'], ['jio', 'bills'], ['vodafone', 'bills'], ['bescom', 'bills'], ['electricity', 'bills'], ['broadband', 'bills'], ['act fibernet', 'bills'], ['gas', 'bills'], ['water', 'bills'],
+  ['pharmeasy', 'health'], ['apollo', 'health'], ['1mg', 'health'], ['practo', 'health'], ['cult', 'health'], ['hospital', 'health'], ['medical', 'health'],
+  ['bookmyshow', 'entertainment'], ['pvr', 'entertainment'], ['inox', 'entertainment'], ['steam', 'entertainment'],
+  ['urban company', 'personal'], ['salon', 'personal'],
+  ['salary', 'salary'], ['sal ', 'salary'],
+  ['add money', 'transfer'], ['wallet load', 'transfer'], ['self transfer', 'transfer'], ['ifn/', 'transfer'], ['transfer to pot', 'transfer'], ['mmtc', 'transfer'], ['upiatm', 'transfer'],
+  ['bmtc', 'transport'], ['sbint', 'income'], ['refund', 'income'],
+].map(([match, category]) => ({ match, category }));
+
+export const DEFAULT_SETTINGS = {
+  me: 'Me',
+  partner: 'Partner',
+  friend: 'Friend',
+  house: 'Housemate',
+  houseOpening: 0, // paise; positive = I owe the housemate
+  monthMode: 'salary', // 'salary' (second-last working day) or 'calendar'
+  budgetBasis: 'mine', // 'mine' = my share of spends, 'all' = everything we spend
+  friendBillDay: 21,
+  friendDueDay: 8,
+  alertAt: 80, // percent
+  lastPay: 'jupiter:gpay',
+  lastBackup: null,
+};
+
+// ---------- money ----------
+export function toPaise(input) {
+  if (typeof input === 'number') return Math.round(input * 100);
+  if (input == null) return 0;
+  let s = String(input).trim();
+  if (!s) return 0;
+  let neg = false;
+  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+  if (/^-/.test(s)) { neg = true; }
+  s = s.replace(/[₹,\s]|INR|Rs\.?/gi, '').replace(/(dr|cr)\.?$/i, '').replace(/^[-+]/, '');
+  const n = Number(s);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 100) * (neg ? -1 : 1);
+}
+
+const inrWhole = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const inrExact = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const inrCompact = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 1 });
+
+export function fmt(paise, { exact = false, compact = false, sign = false } = {}) {
+  const v = (paise || 0) / 100;
+  const abs = Math.abs(v);
+  let s;
+  if (compact && abs >= 100000) s = inrCompact.format(abs);
+  // Paise only where they matter: exact requests and small amounts. Big figures read better whole.
+  else if (exact || (abs % 1 !== 0 && abs < 1000)) s = inrExact.format(abs);
+  else s = inrWhole.format(Math.round(abs));
+  if (v < 0) return '−' + s;
+  if (sign && v > 0) return '+' + s;
+  return s;
+}
+
+// ---------- dates ----------
+export function iso(d) {
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+export function parseISO(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
+export function addDays(s, n) { const d = parseISO(s); d.setDate(d.getDate() + n); return iso(d); }
+export function daysBetween(a, b) { return Math.round((parseISO(b) - parseISO(a)) / 86400000); }
+export function today() { return iso(new Date()); }
+
+function isWeekday(d) { const w = d.getDay(); return w !== 0 && w !== 6; }
+
+// Second-last working day (Mon–Fri) of the given month (month is 0-based).
+export function secondLastWorkingDay(year, month) {
+  const d = new Date(year, month + 1, 0);
+  let found = 0;
+  while (true) {
+    if (isWeekday(d)) { found++; if (found === 2) return iso(d); }
+    d.setDate(d.getDate() - 1);
+  }
+}
+
+// Budget period containing `date`. Salary mode: from the second-last working day of one month
+// to the day before the next one. If a salary credit landed within 6 days of the expected
+// date, the period starts on the real credit date instead.
+export function budgetPeriod(date, settings, txns = []) {
+  const d = parseISO(date);
+  if (settings.monthMode === 'calendar') {
+    const start = iso(new Date(d.getFullYear(), d.getMonth(), 1));
+    const end = iso(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+    return { start, end, label: monthName(start), mode: 'calendar' };
+  }
+  const salaryDates = txns.filter(t => t.type === 'income' && t.category === 'salary').map(t => t.date).sort();
+  const actual = (expected) => {
+    const near = salaryDates.filter(s => Math.abs(daysBetween(expected, s)) <= 6);
+    return near.length ? near[0] : expected;
+  };
+  const y = d.getFullYear(), m = d.getMonth();
+  let start = actual(secondLastWorkingDay(y, m));
+  if (date < start) start = actual(secondLastWorkingDay(y, m - 1));
+  const s = parseISO(start);
+  const nextStart = actual(secondLastWorkingDay(s.getFullYear(), s.getMonth() + 1));
+  const end = addDays(nextStart, -1);
+  // Name the period after the month it mostly covers (the one after the salary credit).
+  const mid = addDays(start, 15);
+  return { start, end, label: monthName(mid), mode: 'salary' };
+}
+
+export function previousPeriods(period, settings, txns, count) {
+  const out = [period];
+  let p = period;
+  for (let i = 1; i < count; i++) { p = budgetPeriod(addDays(p.start, -1), settings, txns); out.push(p); }
+  return out;
+}
+
+export function monthName(s) { return parseISO(s).toLocaleDateString('en-IN', { month: 'long' }); }
+export function shortDate(s) { return parseISO(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); }
+export function dayLabel(s, ref = today()) {
+  const diff = daysBetween(s, ref);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  const d = parseISO(s);
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== parseISO(ref).getFullYear() ? { year: 'numeric' } : {}) });
+}
+
+// ---------- shares & balances ----------
+export function shareOf(t, who) {
+  if (t.owner === 'shared') return 0.5;
+  if (t.owner === 'house') return 0; // paid on behalf of the house: comes off the house bill instead
+  return t.owner === who ? 1 : 0;
+}
+
+export function isSpend(t) { return t.type === 'expense' && t.category !== 'transfer'; }
+
+// What counts toward budgets/spend: my share, or the whole amount.
+export function spendAmount(t, basis = 'mine') {
+  if (!isSpend(t)) return 0;
+  return basis === 'all' ? t.amount : Math.round(t.amount * shareOf(t, 'me'));
+}
+
+// Positive: partner owes me. Negative: I owe partner.
+export function partnerBalance(txns) {
+  let net = 0;
+  for (const t of txns) {
+    if (t.type === 'expense') {
+      if (t.paidBy === 'me') net += t.amount * shareOf(t, 'partner');
+      else if (t.paidBy === 'partner') net -= t.amount * shareOf(t, 'me');
+    } else if (t.type === 'settle' && t.settle === 'partner') {
+      net += t.from === 'me' ? t.amount : -t.amount;
+    }
+  }
+  return Math.round(net);
+}
+
+// Friend's card: billed on billDay, due on dueDay of the following month.
+export function friendCycle(date, billDay = 21) {
+  const d = parseISO(date);
+  let start = new Date(d.getFullYear(), d.getMonth(), billDay + 1);
+  if (d < start) start = new Date(d.getFullYear(), d.getMonth() - 1, billDay + 1);
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, billDay);
+  return { start: iso(start), end: iso(end) };
+}
+
+export function friendStatus(txns, date, settings) {
+  const billDay = settings.friendBillDay || 21, dueDay = settings.friendDueDay || 8;
+  const owed = { me: 0, partner: 0 };
+  for (const t of txns) {
+    if (t.type === 'expense' && t.account === 'friend') owed[t.paidBy === 'partner' ? 'partner' : 'me'] += t.amount;
+    if (t.type === 'settle' && t.settle === 'friend') owed[t.from === 'partner' ? 'partner' : 'me'] -= t.amount;
+  }
+  const total = owed.me + owed.partner;
+  const cycle = friendCycle(date, billDay);
+  const unbilled = txns.filter(t => t.type === 'expense' && t.account === 'friend' && t.date >= cycle.start && t.date <= date).reduce((a, t) => a + t.amount, 0);
+  const lastBill = addDays(cycle.start, -1);
+  const lb = parseISO(lastBill);
+  const due = iso(new Date(lb.getFullYear(), lb.getMonth() + 1, dueDay));
+  const dueNow = Math.max(0, total - unbilled);
+  return {
+    owed, total, unbilled, dueNow, dueDate: due, lastBill, cycle,
+    overdue: dueNow > 0 && date > due,
+    nextBill: cycle.end,
+  };
+}
+
+// House bills (rent, utilities, shared groceries) are calculated by the housemate and paid later,
+// often a month in arrears. Bills raise what I owe; my payments and house spends I covered lower it.
+export function houseStatus(txns, settings) {
+  const bills = txns.filter(t => t.type === 'expense' && t.account === 'house').sort((a, b) => a.date.localeCompare(b.date));
+  const credits = txns.filter(t => (t.type === 'settle' && t.settle === 'house') || (t.type === 'expense' && t.owner === 'house'));
+  let paid = credits.reduce((a, t) => a + t.amount, 0);
+  const opening = settings.houseOpening || 0;
+  const owed = opening + bills.reduce((a, t) => a + t.amount, 0) - paid;
+  // FIFO: which bills are still open?
+  let pool = paid - Math.max(0, opening);
+  const open = [];
+  for (const b of bills) {
+    if (pool >= b.amount) { pool -= b.amount; continue; }
+    open.push({ ...b, left: b.amount - Math.max(0, pool) });
+    pool = 0;
+  }
+  return { owed, open, coveredByMe: txns.filter(t => t.type === 'expense' && t.owner === 'house').reduce((a, t) => a + t.amount, 0) };
+}
+
+// People: money lent or borrowed outside the card/house/partner flows.
+// kind: 'lent' (I gave), 'got' (they paid me back), 'borrowed' (they gave me), 'repaid' (I paid them back).
+// Balance > 0 means they owe me; < 0 means I owe them.
+export const IOU_SIGN = { lent: 1, got: -1, borrowed: -1, repaid: 1 };
+export function peopleBalances(txns, people = []) {
+  const out = {};
+  for (const p of people) out[p.id] = p.opening || 0;
+  for (const t of txns) {
+    if (t.type !== 'iou' || !(t.person in out)) continue;
+    out[t.person] += (IOU_SIGN[t.kind] || 0) * t.amount;
+  }
+  return out;
+}
+
+export function goalProgress(goal) {
+  const saved = (goal.moves || []).reduce((a, m) => a + m.amount, 0) + (goal.start || 0);
+  return { saved, ratio: goal.target ? Math.min(1, saved / goal.target) : 0, left: Math.max(0, (goal.target || 0) - saved) };
+}
+
+// ---------- budgets ----------
+export function categorySpend(txns, period, basis) {
+  const map = {};
+  for (const t of txns) {
+    if (t.date < period.start || t.date > period.end) continue;
+    const v = spendAmount(t, basis);
+    if (v) map[t.category] = (map[t.category] || 0) + v;
+  }
+  return map;
+}
+
+export function budgetState(spent, limit, alertAt = 80) {
+  if (!limit) return { level: 'none', ratio: 0 };
+  const ratio = spent / limit;
+  if (ratio >= 1) return { level: 'over', ratio };
+  if (ratio * 100 >= alertAt) return { level: 'close', ratio };
+  return { level: 'ok', ratio };
+}
+
+export function periodTotals(txns, period, basis) {
+  let income = 0, spent = 0;
+  for (const t of txns) {
+    if (t.date < period.start || t.date > period.end) continue;
+    if (t.type === 'income' && (t.category === 'salary' || t.category === 'income')) income += t.amount;
+    spent += spendAmount(t, basis);
+  }
+  return { income, spent, saved: income - spent };
+}
+
+// ---------- categorisation ----------
+export function normalise(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+
+export function categorise(text, rules) {
+  const hay = normalise(text);
+  if (!hay) return null;
+  // Longest match wins so 'amazon prime' rules beat 'amazon'.
+  let best = null;
+  for (const r of rules) {
+    const m = normalise(r.match);
+    if (m && hay.includes(m) && (!best || m.length > best.match.length)) best = { ...r, match: m };
+  }
+  return best ? best.category : null;
+}
+
+// Known payee handles → readable names. Generic QR/aggregator handles get a generic label,
+// and keep the raw handle as `payee` so different shops don't merge.
+const BRANDS = [
+  [/swiggyinstamart|instamart/, 'Instamart'], [/swiggy/, 'Swiggy'], [/zomato|blinkit/, (s) => /blinkit/.test(s) ? 'Blinkit' : 'Zomato'],
+  [/zepto/, 'Zepto'], [/bigbasket|bbnow/, 'BigBasket'], [/flipkart/, 'Flipkart'], [/myntra/, 'Myntra'], [/amzn|amazon/, 'Amazon'],
+  [/playstore|google ?play/, 'Google Play'], [/google ?cloud/, 'Google Cloud'], [/netflix/, 'Netflix'], [/spotify/, 'Spotify'],
+  [/youtube/, 'YouTube'], [/hotstar|jiocinema/, 'JioHotstar'], [/apple/, 'Apple'], [/adobe/, 'Adobe'], [/uber/, 'Uber'], [/\bola|olacabs/, 'Ola'],
+  [/rapido/, 'Rapido'], [/irctc/, 'IRCTC'], [/bmtc/, 'BMTC'], [/airtel/, 'Airtel'], [/\bjio/, 'Jio'], [/cred/, 'CRED'], [/jupiter/, 'Jupiter'],
+  [/bookmyshow/, 'BookMyShow'], [/pharmeasy/, 'PharmEasy'], [/apollo/, 'Apollo'], [/dmart/, 'DMart'], [/paypal\*?(\w+)/, (s, m) => 'PayPal · ' + cap(m[1])],
+  [/^paytmqr|^paytm-|^paytm\.s/, 'Paytm merchant'], [/^q\d{6,}@ybl/, 'PhonePe merchant'], [/^bharatpe/, 'BharatPe merchant'], [/^vyapar/, 'Vyapar merchant'],
+  [/razorpay/, 'Razorpay'], [/payu/, 'PayU merchant'],
+];
+function cap(s) { return String(s).toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()); }
+
+export function brandOf(text) {
+  const s = normalise(text);
+  for (const [re, name] of BRANDS) { const m = s.match(re); if (m) return typeof name === 'function' ? name(s, m) : name; }
+  return null;
+}
+
+// Parse a bank narration into { merchant, payee }. Handles Federal Bank/Jupiter shapes like
+// "UPIOUT/412345678901/swiggy.stores@axb/Pay fo/1234", "TO ECM/123/AMAZON PRIME PMTS\AMAZON",
+// "NFT/EMPLOYER NAME/HDFC.../HDFC BANK", "IFN/xyz Transfer to pot".
+export function parseNarration(narr) {
+  const raw = String(narr || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return { merchant: '', payee: '' };
+  const parts = raw.split(/[\/\\|]/).map(p => p.trim()).filter(Boolean);
+  const head = (parts[0] || '').toUpperCase();
+  if (head === 'IFN') return { merchant: /withdraw/i.test(raw) ? 'From Jupiter Pot' : 'To Jupiter Pot', payee: 'jupiter-pot' };
+  if (head === 'UPIATM') return { merchant: 'ATM cash', payee: 'atm' };
+  if (/^SBINT/.test(head)) return { merchant: 'Interest', payee: 'interest' };
+  const vpa = parts.find(p => p.includes('@'));
+  if (vpa) {
+    const brand = brandOf(vpa);
+    const local = vpa.split('@')[0];
+    if (brand) return { merchant: brand, payee: vpa.toLowerCase() };
+    if (/^\d{8,}(-\d)?$/.test(local)) return { merchant: 'UPI ··' + local.replace(/-\d$/, '').slice(-4), payee: vpa.toLowerCase() };
+    const name = cap(local.replace(/[._\d-]+/g, ' ').trim());
+    return { merchant: name || 'UPI payment', payee: vpa.toLowerCase() };
+  }
+  const skip = /^(upi ?out|upi ?in|upi|imps|neft|nft|rtgs|ach|nach|pos|ecm|to ecm|to intl\. ecm( mrk| dcc)?|ft imps|ifi|by ecm tran rev|dr|cr|debit|credit|payment|na|ref|transfer|trf)$/i;
+  for (const p of parts.slice(0)) {
+    if (skip.test(p)) continue;
+    if (/^\d[\d\s]*$/.test(p)) continue;
+    if (/^[A-Z]{4}0[A-Z0-9]{6}$/.test(p) || /^[A-Z]{4}H\d+$/.test(p)) continue; // IFSC / NEFT refs
+    if (p.replace(/[^a-z]/gi, '').length < 3) continue;
+    const brand = brandOf(p);
+    return { merchant: brand || tidy(p), payee: normalise(p).slice(0, 40) };
+  }
+  return { merchant: tidy(raw.slice(0, 40)), payee: '' };
+}
+
+export function merchantFromNarration(narr) { return parseNarration(narr).merchant; }
+
+function tidy(s) {
+  s = s.replace(/\b(pvt|private|ltd|limited|llp|technologies|technolo|services|retail|internet|payments?|pmts)\b\.?/gi, '').replace(/\s{2,}/g, ' ').trim();
+  if (!s) return '';
+  return cap(s);
+}
+
+export function merchantKey(s) { return normalise(s).replace(/[^a-z0-9]/g, '').slice(0, 24); }
+
+// ---------- bank reconciliation ----------
+// lines: [{id, date, amount (paise, >0), dir: 'out'|'in', narration}]
+// txns: all app transactions.
+export function reconcile(lines, txns, { windowDays = 3 } = {}) {
+  if (!lines.length) return { matched: [], newLines: [], missing: [], doubles: [], bankDupes: [], range: null };
+  const dates = lines.map(l => l.date).sort();
+  const range = { start: dates[0], end: dates[dates.length - 1] };
+  const linked = new Set(txns.filter(t => t.bankLine).map(t => t.bankLine));
+  const flowOf = (t) => {
+    if (t.account !== 'jupiter') return null;
+    if (t.type === 'expense') return 'out';
+    if (t.type === 'income') return 'in';
+    if (t.type === 'settle') return t.from === 'me' ? 'out' : 'in';
+    if (t.type === 'transfer') return t.dir || 'out';
+    if (t.type === 'iou') return t.kind === 'lent' || t.kind === 'repaid' ? 'out' : 'in';
+    return null;
+  };
+  const candidates = txns.filter(t => !t.bankLine && t.source !== 'bank' && flowOf(t) && t.date >= addDays(range.start, -windowDays) && t.date <= addDays(range.end, windowDays));
+  const used = new Set();
+  const matched = [], newLines = [];
+  const sorted = [...lines].filter(l => !linked.has(l.id)).sort((a, b) => a.date.localeCompare(b.date));
+  for (const l of sorted) {
+    let best = null, bestScore = Infinity;
+    for (const t of candidates) {
+      if (used.has(t.id) || t.amount !== l.amount || flowOf(t) !== l.dir) continue;
+      const gap = Math.abs(daysBetween(t.date, l.date));
+      if (gap > windowDays) continue;
+      const sim = merchantKey(t.merchant) && merchantKey(l.narration).includes(merchantKey(t.merchant).slice(0, 5)) ? -0.5 : 0;
+      const score = gap + sim;
+      if (score < bestScore) { best = t; bestScore = score; }
+    }
+    if (best) { used.add(best.id); matched.push({ line: l, txn: best }); }
+    else newLines.push(l);
+  }
+  // A manual entry left over that has the same amount and near date as a matched line
+  // is probably the same spend entered twice.
+  const doubles = [];
+  const leftovers = candidates.filter(t => !used.has(t.id));
+  for (const t of leftovers) {
+    const twin = matched.find(m => m.txn.amount === t.amount && flowOf(m.txn) === flowOf(t) && Math.abs(daysBetween(m.txn.date, t.date)) <= 1);
+    if (twin) doubles.push({ txn: t, twin: twin.txn, line: twin.line });
+  }
+  const doubleIds = new Set(doubles.map(d => d.txn.id));
+  // Only entries inside the statement's dates can be "missing" from it.
+  const missing = leftovers.filter(t => !doubleIds.has(t.id) && t.date >= range.start && t.date <= range.end);
+  // Identical bank lines on the same day (possible double charge by the merchant).
+  const seen = new Map(), bankDupes = [];
+  for (const l of lines) {
+    const k = `${l.date}|${l.amount}|${l.dir}|${normalise(l.narration).replace(/\d{6,}/g, '')}`;
+    if (seen.has(k)) bankDupes.push([seen.get(k), l]); else seen.set(k, l);
+  }
+  return { matched, newLines, missing, doubles, bankDupes, range };
+}
+
+// Salary: credits whose narration says salary; otherwise the sender that pays a large amount
+// roughly every month (the employer), picked by the biggest median credit.
+export function findSalary(lines) {
+  const credits = lines.filter(l => l.dir === 'in');
+  const byWord = credits.filter(l => /salary|\bsal\b|payroll/i.test(l.narration));
+  if (byWord.length) return { lines: byWord, sender: null };
+  const groups = new Map();
+  for (const l of credits) {
+    if (l.amount < 1000000) continue; // ₹10,000+
+    const k = l.payee || merchantKey(l.merchant);
+    if (!k || k === 'jupiter-pot') continue;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(l);
+  }
+  let best = null;
+  for (const [k, list] of groups) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => a.date.localeCompare(b.date));
+    const monthly = list.slice(1).filter((l, i) => { const g = daysBetween(list[i].date, l.date); return g >= 20 && g <= 40; }).length;
+    if (monthly < Math.max(1, Math.floor(list.length * 0.6))) continue;
+    const med = [...list].sort((a, b) => a.amount - b.amount)[Math.floor(list.length / 2)].amount;
+    if (!best || med > best.med) best = { k, list, med };
+  }
+  return best ? { lines: best.list, sender: best.k } : { lines: [], sender: null };
+}
+
+// ---------- subscriptions ----------
+const SUB_BRANDS = /netflix|spotify|youtube|google ?(play|cloud|one)|apple|adobe|hotstar|jiocinema|airtel|\bjio|prime|audible|notion|openai|chatgpt|claude|anthropic|microsoft|linkedin|zee5|sonyliv|rentomojo|furlenco|cult|gym|act ?fibernet|broadband|insurance|lic\b/;
+const MERCHANT_VPA = /merchant|store|shop|mart|pay(?!tm\b)|rzp|razorpay|paytm|qr|bill|ecom|cf\b|ltd|pvt|tech|enterprise|services|solutions|retail|foods|ventures|@(axb|yesbank|icici|hdfcbank|kotak|sbi)\b/;
+
+// A UPI payment to a person (not a business). Repeats to people are usually rent shares,
+// paying friends back or family, not subscriptions.
+export function looksLikePerson(t) {
+  const payee = String(t.payee || '');
+  if (!payee.includes('@')) return false;
+  if (brandOf(payee) || brandOf(t.merchant || '')) return false;
+  return !MERCHANT_VPA.test(payee);
+}
+
+// Find ~monthly repeats with steady amounts. confidence: 'high' for known subscription brands or
+// 3+ steady charges to a business that are still running; 'low' for the rest worth a look.
+export function detectRecurring(txns) {
+  const groups = new Map();
+  let latest = '';
+  for (const t of txns) {
+    if (t.date > latest) latest = t.date;
+    if (t.type !== 'expense' || ['transfer', 'rent', 'family', 'kuri'].includes(t.category)) continue;
+    if (looksLikePerson(t) && t.category !== 'subscriptions') continue;
+    const k = /merchant$|^UPI ··/.test(t.merchant || '') && t.payee ? t.payee : merchantKey(t.merchant);
+    if (!k || k.length < 3) continue;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(t);
+  }
+  const out = [];
+  for (const [key, list] of groups) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => a.date.localeCompare(b.date));
+    // Walk the list keeping a chain of ~monthly charges with similar amounts.
+    let best = [];
+    for (let i = 0; i < list.length; i++) {
+      const chain = [list[i]];
+      for (let j = i + 1; j < list.length; j++) {
+        const prev = chain[chain.length - 1];
+        const gap = daysBetween(prev.date, list[j].date);
+        const close = Math.abs(list[j].amount - chain[0].amount) <= Math.max(chain[0].amount * 0.1, 2000);
+        if (gap >= 26 && gap <= 35 && close) chain.push(list[j]);
+      }
+      if (chain.length > best.length) best = chain;
+    }
+    if (best.length < 2) continue;
+    if (best.every(t => t.amount < 1000)) continue; // ₹1 card checks and tiny test charges
+    const last = best[best.length - 1];
+    if (latest && daysBetween(last.date, latest) > 45) continue; // stopped: no longer a running cost
+    const avg = Math.round(best.reduce((a, t) => a + t.amount, 0) / best.length);
+    const known = SUB_BRANDS.test(normalise(`${last.merchant} ${last.payee || ''}`)) || last.category === 'subscriptions';
+    const confidence = known || best.length >= 3 ? 'high' : 'low';
+    out.push({ key, merchant: last.merchant, monthly: avg, count: best.length, lastDate: last.date, nextDate: addDays(last.date, 30), category: last.category, confidence });
+  }
+  return out.sort((a, b) => (a.confidence === b.confidence ? b.monthly - a.monthly : a.confidence === 'high' ? -1 : 1));
+}
+
+// ---------- SMS parsing (for the Shortcuts recipe / paste) ----------
+export function parseBankSms(text) {
+  const s = String(text || '').replace(/\s+/g, ' ');
+  const amt = s.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i) || s.match(/([\d,]+\.\d{2})/);
+  const amount = amt ? toPaise(amt[1]) : 0;
+  const dir = /credited|received|deposited/i.test(s) && !/debited/i.test(s) ? 'in' : 'out';
+  let merchant = '';
+  const m = s.match(/(?:\bto\b(?:\s+VPA\b)?|\bat\b|\btowards\b|\bVPA\b|\bfor\b)\s+([A-Za-z0-9@._&' -]{2,40}?)(?=\s+(?:on|via|ref|upi|avl|bal|info|\(|-)|[.,]|$)/i);
+  if (m) merchant = m[1].includes('@') ? merchantFromNarration(m[1]) : tidy(m[1]);
+  return { amount, dir, merchant };
+}
+
+export function uid() {
+  return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+}
