@@ -206,10 +206,18 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .month-num { font-size: 22px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .month-of { font-size: 13px; color: var(--ink-2); margin-block-start: 8px; font-variant-numeric: tabular-nums; }
 
-.quick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-block-start: -8px; }
+.quick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-block-start: -8px; }
 .quick-btn { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); font-weight: 550; font-size: 14.5px; transition: scale 0.15s var(--ease); min-block-size: 52px; }
 .quick-btn:first-child { background: var(--lime); color: var(--lime-ink); box-shadow: none; }
 .quick-btn:active { scale: 0.97; }
+.quick-badge { margin-inline-start: auto; padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / 0.12); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* mark sheet: what a payment was, without the keypad */
+.mark-top { display: grid; gap: 2px; min-inline-size: 0; }
+.mark-amt { font-size: 32px; font-weight: 600; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.mark-meta { font-size: 13px; color: var(--ink-2); text-wrap: balance; }
+.mark .cat-grid { margin-block: 14px 4px; }
+.mark .hint .link { white-space: nowrap; }
 
 /* alerts ------------------------------------------------------------------------ */
 .alerts ul { display: flex; flex-direction: column; gap: 8px; }

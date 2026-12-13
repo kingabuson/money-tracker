@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 20; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 21; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -185,6 +185,7 @@ function viewHome() {
   const have = (bank.balance ?? 0) + wallet.balance;
   const dues = (friend.dueNow > 0 && friend.dueDate <= p.end ? friend.dueNow : 0) + Math.max(0, house.owed);
   const perDay = Math.max(0, Math.floor((have - dues) / daysLeft / 100) * 100);
+  const toSort = S.txns.filter(t => t.needsReview && t.date >= p.start && t.date <= p.end).length;
   const walletSpent = S.txns.filter(t => t.type === 'expense' && t.account === 'amazon' && t.date >= p.start && t.date <= p.end).reduce((a, t) => a + t.amount, 0);
 
   // Calendar month, but the salary landed a few days before it starts: say so instead of showing 2000% of income.
@@ -213,15 +214,15 @@ function viewHome() {
     <p class="hero-num">${money(have)}</p>
     <p class="hero-of">${have - dues > 0 ? `About <b>${fmt(perDay)}</b> a day until ${shortDate(p.end)}` : 'Nothing spare until your next salary'}${dues ? ` · ${fmt(dues)} set aside for bills` : ''}</p>
     <div class="sources">
-      <button class="source" data-act="${bank.balance == null ? 'bank-set' : 'spend-from'}" data-pay="jupiter:gpay">
+      <button class="source" data-act="${bank.balance == null ? 'bank-set' : 'source'}" data-f="jupiter">
         <span class="source-top">${icon('bank')}<span>Jupiter</span></span>
         <span class="source-num">${bank.balance == null ? '—' : fmt(bank.balance)}</span>
-        <span class="source-sub">${bank.balance == null ? 'Add your balance' : 'Spend from here'}</span>
+        <span class="source-sub">${bank.balance == null ? 'Add your balance' : 'See payments'}</span>
       </button>
-      <button class="source" data-act="spend-from" data-pay="amazon">
+      <button class="source" data-act="source" data-f="amazon">
         <span class="source-top">${icon('transfer')}<span>Amazon Pay</span></span>
         <span class="source-num">${fmt(wallet.balance)}</span>
-        <span class="source-sub">${walletSpent ? `${fmt(walletSpent)} spent this month` : 'Spend from here'}</span>
+        <span class="source-sub">${walletSpent ? `${fmt(walletSpent)} spent this month` : 'See payments'}</span>
       </button>
     </div>
     ${pots.balance || S.settings.potsOpening ? `<a class="hero-pots" href="#settings">${icon('target')}<span>Jupiter Pots <b>${fmt(pots.balance)}</b></span><span class="hero-pots-note">Saved, not counted</span></a>` : ''}
@@ -229,8 +230,7 @@ function viewHome() {
   </section>
 
   <div class="quick">
-    <button class="quick-btn" data-act="add">${icon('plus')}<span>Add spend</span></button>
-    <button class="quick-btn" data-act="paste-sms">${icon('clipboard')}<span>Paste SMS</span></button>
+    <button class="quick-btn" data-act="source" data-f="${toSort ? 'review' : 'all'}">${icon('activity')}<span>Payments</span>${toSort ? `<span class="quick-badge">${toSort} to sort</span>` : ''}</button>
   </div>
 
   <section class="card pad month" aria-labelledby="month-h">
@@ -931,6 +931,95 @@ function wireSheet() {
   d.addEventListener('close', () => { d.innerHTML = ''; flushToasts(); });
 }
 
+// ---------- mark: one-tap sorting for payments that came in by themselves ----------
+// Most entries arrive from bank SMS, Amazon emails or statements. Tapping one asks only what it
+// was for; the amount, date and source stay as they came. Changes save as you tap.
+let markRule = null;
+const canMark = (t) => t.type === 'expense' || t.type === 'iou' || (t.type === 'settle' && t.from === 'me');
+
+function markState(t) {
+  if (t.type === 'expense') return { what: 'spend' };
+  if (t.type === 'iou') return { what: t.kind === 'lent' ? 'lent' : 'back', to: 'p:' + t.person };
+  return { what: 'back', to: t.settle };
+}
+
+function markSheet(t) {
+  const n = names();
+  const st = markState(t);
+  const src = t.account === 'amazon' ? 'Amazon Pay' : t.account === 'friend' ? `${n.friend}’s card` : t.account === 'jupiter' ? 'Jupiter' : t.account === 'house' ? `${n.house}’s bill` : 'Cash';
+  const title = t.type === 'expense' ? t.merchant || cat(t.category).name : t.merchant || (t.type === 'iou' ? IOU_TEXT[t.kind](person(t.person).name) : 'Payment');
+  const whats = [['spend', 'A spend'], ['back', 'Paying back'], ['lent', 'Lending']];
+  const targets = [...S.people.map(pp => ['p:' + pp.id, pp.name]), ['partner', n.partner], ...(st.what === 'back' ? [['house', n.house], ['friend', `${n.friend}’s card`]] : [])];
+  const pb = L.peopleBalances(S.txns, S.people, S.settings);
+  const owner = t.owner || 'me';
+  openSheet(`<form id="mark-form" class="mark" data-id="${h(t.id)}">
+    <div class="sheet-head">
+      <div class="mark-top"><p class="mark-amt">${money(t.amount)}</p><p class="mark-meta">${h(title)} · ${L.dayLabel(t.date)} · ${h(src)}</p></div>
+      <button type="button" class="icon-btn" data-act="mark-done" aria-label="Close">${icon('x')}</button>
+    </div>
+    <fieldset class="seg-field"><legend>This was</legend><div class="seg compact">
+      ${whats.map(([k, l]) => `<label data-text="${l}"><input type="radio" name="what" value="${k}" ${st.what === k ? 'checked' : ''}>${l}</label>`).join('')}
+    </div></fieldset>
+    ${st.what === 'spend' ? `
+    <div class="hscroll cat-grid" role="radiogroup" aria-label="Category">
+      ${S.categories.map(c => `<label class="cat-opt" style="--h:${hueFor(c.id)}"><input type="radio" name="category" value="${h(c.id)}" ${t.category === c.id ? 'checked' : ''}><span class="tile cat">${icon(c.icon)}</span><span class="cat-name">${h(c.name)}</span></label>`).join('')}
+    </div>
+    <fieldset class="seg-field"><legend>Who it’s for</legend><div class="seg compact">
+      ${[['me', 'Me'], ['shared', 'Shared'], ['partner', n.partner], ['house', 'House']].map(([k, l]) => `<label data-text="${h(l)}"><input type="radio" name="owner" value="${k}" ${owner === k ? 'checked' : ''}>${h(l)}</label>`).join('')}
+    </div></fieldset>
+    <p class="hint">${owner === 'house' ? `House spend: ${h(n.house)} adds it to the house total and takes it off your rent. It doesn’t count as your own spend.`
+      : owner === 'shared' ? `Half is yours, half is ${h(n.partner)}’s.` : owner === 'partner' ? `${h(n.partner)}’s spend: ${h(n.partner)} owes you for it.`
+      : 'Your own spend. For money you gave away, like a gift to family or friends, pick Gifts or Family.'}</p>`
+    : `
+    <fieldset class="seg-field"><legend>${st.what === 'lent' ? 'Lent to' : 'Paid back to'}</legend>
+      <div class="hscroll pay-row" role="radiogroup" aria-label="${st.what === 'lent' ? 'Lent to' : 'Paid back to'}">
+        ${targets.map(([k, l]) => { const b = k.startsWith('p:') ? pb[k.slice(2)] || 0 : null; return `<label class="pay-opt" data-text="${h(l)}"><input type="radio" name="to" value="${h(k)}" ${st.to === k ? 'checked' : ''}><span class="pay-l">${h(l)}</span>${b ? `<span class="pay-s">${b > 0 ? `owes you ${fmt(b)}` : `you owe ${fmt(-b)}`}</span>` : ''}</label>`; }).join('')}
+      </div>
+    </fieldset>
+    <p class="hint">${st.what === 'lent' ? 'They owe you this until they pay it back.' : 'Money you owed. It comes off what you owe them and isn’t counted as a spend.'} <button type="button" class="link" data-act="person-new">Add someone</button></p>`}
+    <div class="sheet-actions">
+      <button type="button" class="btn ghost" data-act="edit-full" data-id="${h(t.id)}">Edit amount or date</button>
+      <button type="button" class="btn primary" data-act="mark-done">Done</button>
+    </div>
+  </form>`, { label: 'What was this payment?' });
+}
+
+// Apply one tap from the mark sheet to the entry, keeping amount, date, source and bank links.
+async function applyMark(form, changed) {
+  const i = S.txns.findIndex(x => x.id === form.dataset.id);
+  if (i < 0) return;
+  const old = S.txns[i], t = { ...old };
+  const fd = new FormData(form);
+  const what = fd.get('what');
+  const toSpend = () => {
+    Object.assign(t, { type: 'expense', category: t.category || 'other', owner: t.owner || 'me', paidBy: t.account === 'amazon' ? 'wallet' : 'me' });
+    delete t.settle; delete t.from; delete t.person; delete t.kind;
+  };
+  if (what === 'spend') {
+    if (t.type !== 'expense') toSpend();
+    if (changed === 'category') { t.category = fd.get('category'); if ((old.source === 'bank' || old.source === 'sms') && (old.payee || old.merchant) && old.category !== t.category) markRule = { match: old.payee || old.merchant, category: t.category }; }
+    if (changed === 'owner') t.owner = fd.get('owner');
+  } else {
+    // Switching to paying back / lending keeps the entry until a person is picked.
+    const to = changed === 'what' ? null : fd.get('to');
+    if (!to) { markSheetFor(t, what); return; }
+    delete t.category; t.owner = null; t.paidBy = null;
+    if (to.startsWith('p:')) { Object.assign(t, { type: 'iou', person: to.slice(2), kind: what === 'lent' ? 'lent' : 'repaid' }); delete t.settle; delete t.from; }
+    else { Object.assign(t, { type: 'settle', settle: to, from: 'me' }); delete t.person; delete t.kind; }
+    t.category = null;
+  }
+  delete t.needsReview;
+  S.txns[i] = t;
+  await db.put('txns', t);
+  render();
+  markSheet(t);
+}
+
+// Re-open the sheet showing a choice the entry doesn't have yet (paying back / lending, no person picked).
+function markSheetFor(t, what) {
+  markSheet({ ...t, type: 'iou', kind: what === 'lent' ? 'lent' : 'repaid', person: null, settle: undefined });
+}
+
 // ---------- add / edit ----------
 let draft = null;
 
@@ -1442,7 +1531,9 @@ document.addEventListener('click', async (e) => {
   switch (act) {
     case 'add': openAdd(); break;
     case 'close': closeSheet(); break;
-    case 'edit': { const t = S.txns.find(x => x.id === el.dataset.id); if (t) openAdd(draftFromTxn(t)); break; }
+    case 'edit': { const t = S.txns.find(x => x.id === el.dataset.id); if (t) (canMark(t) ? markSheet(t) : openAdd(draftFromTxn(t))); break; }
+    case 'edit-full': { const t = S.txns.find(x => x.id === el.dataset.id); if (t) openAdd(draftFromTxn(t)); break; }
+    case 'mark-done': await closeSheet(); if (markRule) { const r = markRule; markRule = null; toast(`Always file “${r.match}” under ${cat(r.category).name}?`, 'info', { label: 'Yes', fn: async () => { S.rules = S.rules.filter(x => L.normalise(x.match) !== L.normalise(r.match)); S.rules.push({ match: L.normalise(r.match), category: r.category }); await saveMeta(); toast('Rule added'); } }); } break;
     case 'delete': {
       const t = S.txns.find(x => x.id === el.dataset.id);
       if (!t) break;
@@ -1493,6 +1584,7 @@ document.addEventListener('click', async (e) => {
     case 'rule-del': S.rules.splice(Number(el.dataset.i), 1); await saveMeta(); await closeSheet(); render(); toast('Rule deleted'); break;
     case 'stage-cancel': S.bankStage = null; render(); break;
     case 'wallet': openAdd({ type: 'topup', from: 'friend' }); break;
+    case 'source': S.filter = el.dataset.f; S.search = ''; S.showCount = 120; go('activity'); break;
     case 'spend-from': openAdd({ type: 'expense', pay: el.dataset.pay, ...(el.dataset.pay === 'amazon' ? { owner: 'shared' } : {}) }); break;
     case 'bank-set': location.hash = '#settings'; requestAnimationFrame(() => document.querySelector('[name="bankBalance"]')?.focus()); break;
     case 'review-rest': {
@@ -1534,6 +1626,8 @@ document.addEventListener('change', async (e) => {
     if (t.type === 'radio' || t.tagName === 'SELECT') render();
     toast('Saved'); return;
   }
+  const markForm = t.closest('#mark-form');
+  if (markForm) { await applyMark(markForm, t.name); return; }
   const addForm = t.closest('#add-form');
   if (addForm && draft) {
     const prevType = draft.type, prevPay = draft.pay, prevSettle = draft.settle;
