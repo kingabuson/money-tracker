@@ -6,10 +6,10 @@ workers_dev = true
 
 [[kv_namespaces]]
 binding = "INBOX"
-id = "local-dev-placeholder"
+id = "eefbfe1effec428387426d161cabd52d"
 
 [vars]
-APP_ORIGINS = "https://kingabuson.github.io,http://localhost:5174"
+APP_ORIGINS = "https://kingabuson.github.io"
 
 # Secrets (set with `wrangler secret put`, never in this file):
 #   PHONE_KEY  the Shortcut sends messages with this
