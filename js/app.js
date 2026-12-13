@@ -169,6 +169,7 @@ function viewHome() {
   const friend = L.friendStatus(S.txns, today(), S.settings);
   const house = L.houseStatus(S.txns, S.settings);
   const wallet = L.walletStatus(S.txns, S.settings);
+  const pots = L.potsStatus(S.txns, S.settings);
   const partner = L.partnerBalance(S.txns, S.settings);
   const pb = L.peopleBalances(S.txns, S.people, S.settings);
   const hour = new Date().getHours();
@@ -230,6 +231,11 @@ function viewHome() {
         <span class="bal-num">${fmt(wallet.balance)}</span>
         <span class="bal-sub">Shared wallet · tap to top up</span>
       </button>
+      ${pots.balance || S.settings.potsOpening ? `<a class="bal" href="#settings">
+        <span class="bal-top">${icon('target')}<span>Jupiter Pots</span></span>
+        <span class="bal-num">${fmt(pots.balance)}</span>
+        <span class="bal-sub">Saved · not counted as spend</span>
+      </a>` : ''}
       <button class="bal" data-act="house-detail">
         <span class="bal-top">${icon('rent')}<span>${h(n.house)}</span></span>
         <span class="bal-num ${house.owed < 0 ? 'pos' : ''}">${fmt(Math.abs(house.owed))}</span>
@@ -703,6 +709,11 @@ function viewSettings() {
       <p class="muted">Top-ups go in with <b>+ → Top up</b>. Spends paid with <b>Amazon bal.</b> come out of it and default to shared.</p>
     </section>
     <section class="card pad">
+      <h2 class="card-h">Jupiter Pots</h2>
+      <label class="field"><span>In your pots right now (₹)</span><input name="potsOpening" type="number" inputmode="decimal" step="0.01" min="0" value="${(s.potsOpening || 0) / 100 || ''}" placeholder="0"></label>
+      <p class="muted">Moves to and from pots in later statements update it. They’re savings, so they never count as spend.</p>
+    </section>
+    <section class="card pad">
       <h2 class="card-h">Starting balances</h2>
       <label class="field"><span>Balances are as of</span><input name="balancesFrom" type="date" value="${s.balancesFrom || ''}" max="${today()}"></label>
       <p class="muted">Bank lines imported from this day or earlier still count as spending, but don’t change what people owe. Their starting balances already include them.</p>
@@ -741,6 +752,7 @@ async function saveSettingsForm(form) {
   s.houseOpening = fd.get('houseDir') === 'owed' ? -Math.abs(ho) : Math.abs(ho);
   s.walletOpening = Math.max(0, L.toPaise(fd.get('walletOpening') || 0));
   s.balancesFrom = fd.get('balancesFrom') || null;
+  s.potsOpening = Math.max(0, L.toPaise(fd.get('potsOpening') || 0));
   await saveMeta();
 }
 

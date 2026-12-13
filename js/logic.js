@@ -80,6 +80,7 @@ export const DEFAULT_SETTINGS = {
   walletOpening: 0, // paise already in the Amazon Pay balance
   lastPay: 'jupiter:gpay',
   lastBackup: null,
+  potsOpening: 0,
   balancesFrom: null, // 'YYYY-MM-DD': starting balances are as of this day
 };
 
@@ -267,6 +268,18 @@ export function walletStatus(txns, settings = {}) {
     else if (t.type === 'income' && t.account === 'amazon') balance += t.amount;
   }
   return { balance, toppedUp, spent };
+}
+
+// Jupiter Pots: money moved into a pot is saved, not spent. Starts from the balance typed in
+// Settings and follows "To / From Jupiter Pot" lines in later statements.
+export function potsStatus(txns, settings = {}) {
+  let balance = settings.potsOpening || 0;
+  for (const t of txns.filter(t => inBalances(t, settings))) {
+    if (t.payee !== 'jupiter-pot') continue;
+    if (t.type === 'expense') balance += t.amount;
+    else if (t.type === 'income') balance -= t.amount;
+  }
+  return { balance: Math.max(0, balance) };
 }
 
 // House bills (rent, utilities, shared groceries) are calculated by the housemate and paid later,

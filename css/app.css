@@ -207,6 +207,7 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .hscroll.fade-l.fade-r { mask: linear-gradient(90deg, transparent, black 15% 85%, transparent); }
 .bal { flex: 0 0 auto; inline-size: 158px; text-align: start; display: flex; flex-direction: column; gap: 2px; padding: 14px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); transition: scale 0.15s var(--ease); }
 .bal:active { scale: 0.97; }
+a.bal { color: inherit; text-decoration: none; }
 .bal-top { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); margin-block-end: 8px; min-inline-size: 0; }
 .bal-top span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bal-num { font-size: 22px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }

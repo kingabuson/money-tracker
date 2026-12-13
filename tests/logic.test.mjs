@@ -187,3 +187,13 @@ test('bank history before the start date does not move balances twice', () => {
   assert.equal(L.peopleBalances(txns, people, settings).a, -6500000 + 1000000 + 500000);
   assert.equal(L.peopleBalances(txns, people).a, -6500000 + 2500000);
 });
+
+test('Jupiter Pots: typed balance plus later moves, older moves ignored', () => {
+  const settings = { potsOpening: 300000, balancesFrom: '2026-12-13' };
+  const txns = [
+    { type: 'expense', category: 'transfer', payee: 'jupiter-pot', amount: 200000, date: '2026-12-01', source: 'bank' },
+    { type: 'expense', category: 'transfer', payee: 'jupiter-pot', amount: 100000, date: '2026-12-20', source: 'bank' },
+    { type: 'income', category: 'transfer', payee: 'jupiter-pot', amount: 50000, date: '2026-12-22', source: 'bank' },
+  ];
+  assert.equal(L.potsStatus(txns, settings).balance, 350000);
+});
