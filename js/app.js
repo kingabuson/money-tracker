@@ -169,8 +169,8 @@ function viewHome() {
   const friend = L.friendStatus(S.txns, today(), S.settings);
   const house = L.houseStatus(S.txns, S.settings);
   const wallet = L.walletStatus(S.txns, S.settings);
-  const partner = L.partnerBalance(S.txns);
-  const pb = L.peopleBalances(S.txns, S.people);
+  const partner = L.partnerBalance(S.txns, S.settings);
+  const pb = L.peopleBalances(S.txns, S.people, S.settings);
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'Late night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
@@ -702,6 +702,11 @@ function viewSettings() {
       <label class="field"><span>Balance when you started (₹)</span><input name="walletOpening" type="number" inputmode="decimal" step="0.01" value="${(s.walletOpening || 0) / 100 || ''}" placeholder="0"></label>
       <p class="muted">Top-ups go in with <b>+ → Top up</b>. Spends paid with <b>Amazon bal.</b> come out of it and default to shared.</p>
     </section>
+    <section class="card pad">
+      <h2 class="card-h">Starting balances</h2>
+      <label class="field"><span>Balances are as of</span><input name="balancesFrom" type="date" value="${s.balancesFrom || ''}" max="${today()}"></label>
+      <p class="muted">Bank lines imported from this day or earlier still count as spending, but don’t change what people owe. Their starting balances already include them.</p>
+    </section>
   </form>
 
   <section class="card pad">
@@ -735,6 +740,7 @@ async function saveSettingsForm(form) {
   const ho = L.toPaise(fd.get('houseOpening') || 0);
   s.houseOpening = fd.get('houseDir') === 'owed' ? -Math.abs(ho) : Math.abs(ho);
   s.walletOpening = Math.max(0, L.toPaise(fd.get('walletOpening') || 0));
+  s.balancesFrom = fd.get('balancesFrom') || null;
   await saveMeta();
 }
 
@@ -897,11 +903,11 @@ function settleFields(n) {
   const d = draft;
   const f = await_friend();
   const house = L.houseStatus(S.txns, S.settings);
-  const partner = L.partnerBalance(S.txns);
+  const partner = L.partnerBalance(S.txns, S.settings);
   const kinds = [['friend', `${n.friend}’s card`], ['house', n.house], ['partner', n.partner], ['people', 'People']];
   let who = '';
   if (d.settle === 'people') {
-    const pbal = L.peopleBalances(S.txns, S.people);
+    const pbal = L.peopleBalances(S.txns, S.people, S.settings);
     const b = d.person ? pbal[d.person] || 0 : 0;
     const pname = d.person ? person(d.person).name : '';
     return `<fieldset class="seg" aria-label="Settle with">${kinds.map(([k, l]) => `<label data-text="${h(l)}"><input type="radio" name="settle" value="${k}" ${d.settle === k ? 'checked' : ''}>${h(l)}</label>`).join('')}</fieldset>
@@ -1089,7 +1095,7 @@ function houseDetail() {
 
 function partnerDetail() {
   const n = names();
-  const bal = L.partnerBalance(S.txns);
+  const bal = L.partnerBalance(S.txns, S.settings);
   const items = sortTxns(S.txns.filter(t => (t.type === 'expense' && (t.owner === 'shared' || t.owner === 'partner' || t.paidBy === 'partner')) || (t.type === 'topup' && t.from !== 'friend') || (t.type === 'settle' && t.settle === 'partner'))).slice(0, 12);
   openSheet(`<div class="sheet-head"><h1 class="sheet-title">${h(n.partner)}</h1><button class="icon-btn" data-act="close" aria-label="Close">${icon('x')}</button></div>
     <p class="big-num ${bal > 0 ? 'pos' : ''}">${money(Math.abs(bal))}</p><p class="muted center">${bal > 0 ? `${h(n.partner)} owes you` : bal < 0 ? `you owe ${h(n.partner)}` : 'all square'}</p>
@@ -1100,7 +1106,7 @@ function partnerDetail() {
 
 function personDetail(id) {
   const pp = person(id);
-  const b = L.peopleBalances(S.txns, S.people)[id] || 0;
+  const b = L.peopleBalances(S.txns, S.people, S.settings)[id] || 0;
   const items = sortTxns(S.txns.filter(t => t.type === 'iou' && t.person === id));
   openSheet(`<div class="sheet-head"><h1 class="sheet-title">${h(pp.name)}</h1><button class="icon-btn" data-act="close" aria-label="Close">${icon('x')}</button></div>
     <p class="big-num ${b > 0 ? 'pos' : ''}">${money(Math.abs(b))}</p><p class="muted center">${b > 0 ? `${h(pp.name)} owes you` : b < 0 ? `you owe ${h(pp.name)}` : 'all square'}</p>

@@ -175,3 +175,15 @@ test('shared Amazon Pay wallet: card top-ups split 50/50, joint spends move noth
   // Loading it from my own Jupiter: the partner owes me half.
   assert.equal(L.partnerBalance([{ type: 'topup', from: 'me', account: 'jupiter', amount: 100000 }]), 50000);
 });
+
+test('bank history before the start date does not move balances twice', () => {
+  const people = [{ id: 'a', name: 'A', opening: -6500000 }];
+  const settings = { ...S, balancesFrom: '2026-12-13' };
+  const txns = [
+    { type: 'iou', person: 'a', kind: 'repaid', amount: 1000000, date: '2026-12-01', source: 'bank' }, // already in the opening
+    { type: 'iou', person: 'a', kind: 'repaid', amount: 1000000, date: '2026-12-20', source: 'bank' },
+    { type: 'iou', person: 'a', kind: 'repaid', amount: 500000, date: '2026-12-10', source: 'manual' },
+  ];
+  assert.equal(L.peopleBalances(txns, people, settings).a, -6500000 + 1000000 + 500000);
+  assert.equal(L.peopleBalances(txns, people).a, -6500000 + 2500000);
+});

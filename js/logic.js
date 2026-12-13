@@ -80,6 +80,7 @@ export const DEFAULT_SETTINGS = {
   walletOpening: 0, // paise already in the Amazon Pay balance
   lastPay: 'jupiter:gpay',
   lastBackup: null,
+  balancesFrom: null, // 'YYYY-MM-DD': starting balances are as of this day
 };
 
 // ---------- money ----------
@@ -194,8 +195,16 @@ export function spendAmount(t, basis = 'mine') {
   return basis === 'all' ? t.amount : Math.round(t.amount * shareOf(t, 'me'));
 }
 
+// Starting balances (people, housemate) are typed in as of a date. Bank lines imported from
+// before that date are history: they still count as spending, but must not move the balances
+// again, or the same repayment would be counted twice.
+export function inBalances(t, settings = {}) {
+  return !(settings.balancesFrom && t.source === 'bank' && t.date <= settings.balancesFrom);
+}
+
 // Positive: partner owes me. Negative: I owe partner.
-export function partnerBalance(txns) {
+export function partnerBalance(txns, settings = {}) {
+  txns = txns.filter(t => inBalances(t, settings));
   let net = 0;
   for (const t of txns) {
     if (t.type === 'expense' && t.account === 'amazon') {
@@ -224,6 +233,7 @@ export function friendCycle(date, billDay = 21) {
 }
 
 export function friendStatus(txns, date, settings) {
+  txns = txns.filter(t => inBalances(t, settings));
   const billDay = settings.friendBillDay || 21, dueDay = settings.friendDueDay || 8;
   const owed = { me: 0, partner: 0 };
   for (const t of txns) {
@@ -249,6 +259,7 @@ export function friendStatus(txns, date, settings) {
 // Amazon Pay balance: a joint wallet topped up (often from the friend's card) and spent by both.
 export const TOPUP_FROM = ['friend', 'me', 'partner'];
 export function walletStatus(txns, settings = {}) {
+  txns = txns.filter(t => inBalances(t, settings));
   let balance = settings.walletOpening || 0, toppedUp = 0, spent = 0;
   for (const t of txns) {
     if (t.type === 'topup') { balance += t.amount; toppedUp += t.amount; }
@@ -261,6 +272,7 @@ export function walletStatus(txns, settings = {}) {
 // House bills (rent, utilities, shared groceries) are calculated by the housemate and paid later,
 // often a month in arrears. Bills raise what I owe; my payments and house spends I covered lower it.
 export function houseStatus(txns, settings) {
+  txns = txns.filter(t => inBalances(t, settings));
   const bills = txns.filter(t => t.type === 'expense' && t.account === 'house').sort((a, b) => a.date.localeCompare(b.date));
   const credits = txns.filter(t => (t.type === 'settle' && t.settle === 'house') || (t.type === 'expense' && t.owner === 'house'));
   let paid = credits.reduce((a, t) => a + t.amount, 0);
@@ -281,7 +293,8 @@ export function houseStatus(txns, settings) {
 // kind: 'lent' (I gave), 'got' (they paid me back), 'borrowed' (they gave me), 'repaid' (I paid them back).
 // Balance > 0 means they owe me; < 0 means I owe them.
 export const IOU_SIGN = { lent: 1, got: -1, borrowed: -1, repaid: 1 };
-export function peopleBalances(txns, people = []) {
+export function peopleBalances(txns, people = [], settings = {}) {
+  txns = txns.filter(t => inBalances(t, settings));
   const out = {};
   for (const p of people) out[p.id] = p.opening || 0;
   for (const t of txns) {
