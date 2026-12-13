@@ -1,9 +1,9 @@
 // Offline-first service worker: the whole app is cached; no data ever goes to a server.
-const VERSION = 'money-v5';
+const VERSION = 'money-v6';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/logic.js', './js/db.js', './js/importer.js',
-  './fonts/geist.woff2', './fonts/geist-latin-ext.woff2', './fonts/instrument-serif.woff2', './fonts/instrument-serif-italic.woff2',
+  './fonts/geist.woff2', './fonts/geist-latin-ext.woff2',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 
