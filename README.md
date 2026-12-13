@@ -89,4 +89,4 @@ This app was built following Google’s Modern Web Guidance (Chrome team). Guide
 - **form-factor-adaptation**: `viewport-fit=cover`, with safe-area insets on the tab bar and sheets, and `dvh` units.
 - **privacy**: no third-party requests, and data stays on the device.
 
-Type is Geist with Instrument Serif for display headings (both SIL Open Font License), self-hosted.
+Type is Geist (SIL Open Font License), self-hosted.
