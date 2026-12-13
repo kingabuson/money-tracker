@@ -168,7 +168,9 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .hero-of { font-size: 13px; color: oklch(0.8 0.01 265); margin-block-start: 8px; font-variant-numeric: tabular-nums; }
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); margin-block-start: 16px; border-top: 1px solid rgb(255 255 255 / 0.12); padding-block-start: 14px; }
 .kpis > div + div { border-inline-start: 1px solid rgb(255 255 255 / 0.12); padding-inline-start: 12px; }
-.kpis dt { font-size: 12px; color: oklch(0.78 0.01 265); }
+/* Keep the numbers on one line across columns even when a label wraps. */
+.kpis > div { display: flex; flex-direction: column; justify-content: space-between; }
+.kpis dt { font-size: 12px; color: oklch(0.78 0.01 265); text-wrap: balance; }
 .kpis dd { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; margin-block-start: 2px; font-variant-numeric: tabular-nums; }
 .kpis dd.neg { color: oklch(0.78 0.15 25); }
 .kpis.light { border-top-color: var(--hairline); margin-block: 10px 6px; }

@@ -213,7 +213,7 @@ function viewHome() {
     <dl class="kpis">
       <div><dt>Income</dt><dd>${fmt(tot.income, { compact: true })}</dd></div>
       <div><dt>Left</dt><dd class="${pool && left < 0 ? 'neg' : ''}">${pool ? fmt(left, { compact: true }) : '—'}</dd></div>
-      <div><dt>Per day</dt><dd>${pool ? fmt(perDay) : '—'}</dd></div>
+      <div><dt>Safe to spend a day</dt><dd>${pool ? fmt(perDay) : '—'}</dd></div>
     </dl>
   </section>
 
