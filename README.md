@@ -40,24 +40,58 @@ Backup files contain your finances. Don’t post them anywhere public.
 
 In Jupiter, open **Statements**, pick a date range and download it as **Excel**. In Money, go to **Bank → Choose statement** and pick the file. It’s read on the phone and never uploaded. Choose how far back to add (this month, 3 months, 6 months or everything), then tap **Check & add**. Re-importing the same lines never adds them twice.
 
-## iOS Shortcuts recipe (optional)
+## Bank messages add themselves (message server)
 
-An iPhone shortcut can’t open a home-screen web app at a specific address, so this recipe uses the clipboard:
+Every Jupiter debit or credit SMS can turn into an entry without typing. An iPhone automation forwards the SMS to a small private server (a Cloudflare Worker in `worker/`), which holds it until the app collects it. Each time you open Money, it picks up waiting messages, files them with your rules (Swiggy → Food, BMTC → Transport) and deletes them from the server. Anything it can’t place is marked for you to sort, and it remembers your answer.
 
-1. Open **Shortcuts → Automation → + → Message**.
-2. Set **Message contains** to `debited` and **Sender** to your bank’s SMS sender. Choose **Run Immediately**.
-3. Add the actions **Copy to Clipboard** (input: *Shortcut Input → Message*) and **Show Notification** (“Bank SMS copied: open Money”).
-4. When the notification appears, open Money and tap **Paste SMS** on Home (or the clipboard button in the add sheet). The amount and merchant are filled in; pick a category and save.
+What the server keeps, and for how long:
 
-For your own shortcuts you can also open `…/index.html?add&amount=250&merchant=Cafe`. It prefills the add sheet when opened in a browser.
+- Only messages that report money moving (“debited”, “credited”, “spent”…). It refuses anything that looks like an OTP, verification code or password, and alerts about payments that haven’t happened yet.
+- Messages are deleted once the app collects them, and delete themselves after 3 days if it never does.
+- Two keys: the **phone key** can only add messages; the **app key** can only read and clear them. Both live in `private/server-keys.txt` on the Mac, never in this repository.
+- The server only answers the app’s own address (CORS), and a message sent twice is stored once.
+- Messages are readable on the server while they wait, because iPhone Shortcuts can’t encrypt. That’s the trade-off for not having to tap anything.
+
+### Set up the Shortcut (once, on the iPhone)
+
+1. **Shortcuts → Shortcuts tab → +**. Name it **Send to Money**.
+2. Add **Get Contents of URL**. URL: your server address followed by `/sms`. Tap **Show More**:
+   - Method: **POST**
+   - Headers: add `Authorization` with the value `Bearer ` followed by the phone key
+   - Request Body: **JSON**, add a Text field named `text` with the value **Shortcut Input**
+3. Tap the shortcut’s **ⓘ** and turn on **Receive what’s shared** (Text) so automations can pass the message in.
+4. **Automation tab → + → Message**. **Message Contains**: `debited`. Choose **Run Immediately** and turn off **Notify When Run**. Tap **Next**, then **New Blank Automation**, add **Run Shortcut → Send to Money**, and set its input to **Shortcut Input** (the message).
+5. Repeat step 4 with `credited`.
+
+Then open Money → **Settings → Bank messages**, paste the server address and the app key, and save. Send yourself ₹1 to check: open the app and it should appear.
+
+Some iOS versions still ask before running a message automation. If yours does, tap **Run**; it remembers.
+
+### Deploy or update the server
+
+```sh
+cd worker
+npm install
+npx wrangler login                      # opens Cloudflare to approve
+npx wrangler kv namespace create INBOX  # put the id it prints into wrangler.toml
+npx wrangler secret put PHONE_KEY
+npx wrangler secret put APP_KEY
+npx wrangler deploy
+```
+
+For local testing, put both keys in `worker/.dev.vars` (ignored by git) and run `npm run dev`.
+
+## Paste SMS and quick-add links
+
+**Paste SMS** on Home reads a bank SMS from the clipboard and fills in the amount and merchant. For your own shortcuts you can also open `…/index.html?add&amount=250&merchant=Cafe`, which prefills the add sheet when opened in a browser.
 
 ## About notifications
 
-Budget alerts show inside the app: a banner on Home and a toast when you save. iOS can deliver web push to home-screen apps, but only through a push server holding subscription keys. That would mean running a server tied to your spending, which this app deliberately doesn’t have. So there are no lock-screen alerts.
+Budget alerts show inside the app: a banner on Home, and a toast when you save a spend or when bank messages come in and push a category over. Lock-screen alerts (web push) would need the message server to know your limits and spending; that isn’t built.
 
 ## Privacy
 
-- No accounts, analytics, trackers or third-party requests. Fonts and icons are bundled with the app.
+- No analytics, trackers or third-party requests. Fonts and icons are bundled with the app. The only network call is to your own message server, if you set one up.
 - Data is stored in the phone’s IndexedDB. Statements are parsed on the device.
 - The hosted copy is only the app’s code. `.gitignore` keeps statements (`*.xlsx`, `*.csv`, `*.pdf`) and backups out of the repository.
 

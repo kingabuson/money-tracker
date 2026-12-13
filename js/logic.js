@@ -80,6 +80,7 @@ export const DEFAULT_SETTINGS = {
   walletOpening: 0, // paise already in the Amazon Pay balance
   lastPay: 'jupiter:gpay',
   lastBackup: null,
+  inboxUrl: '', inboxKey: '', lastSync: null, // bank-message server (worker/)
   potsOpening: 0,
   balancesFrom: null, // 'YYYY-MM-DD': starting balances are as of this day
 };

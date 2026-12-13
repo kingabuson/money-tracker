@@ -1,6 +1,7 @@
 import * as db from './db.js';
 import * as L from './logic.js';
 import { readRows, detectColumns, toLines } from './importer.js';
+import { smsDate, smsRef, smsVpa } from './sms.js';
 
 const { fmt, shortDate, today } = L;
 
@@ -628,6 +629,66 @@ function txnFromLine(l, isSalary, now) {
   return t;
 }
 
+// ---------- bank messages (server inbox) ----------
+// A bank SMS forwarded by the Shortcut becomes a transaction like a statement line would.
+function txnFromSms(m) {
+  const p = L.parseBankSms(m.text);
+  if (!p.amount) return null;
+  const vpa = smsVpa(m.text);
+  const wallet = /amazon ?pay (balance|wallet)/i.test(m.text);
+  const pot = /\bpot\b/i.test(m.text) && /jupiter/i.test(m.text);
+  const merchant = pot ? (p.dir === 'in' ? 'From Jupiter Pot' : 'To Jupiter Pot') : (vpa && L.brandOf(vpa)) || p.merchant || (vpa ? vpa.split('@')[0] : 'Bank message');
+  const t = { id: L.uid(), date: smsDate(m.text, m.at), amount: p.amount, merchant, payee: pot ? 'jupiter-pot' : vpa, narration: m.text.slice(0, 240), account: 'jupiter', paidBy: 'me', owner: 'me', source: 'sms', smsId: m.id, smsRef: smsRef(m.text), method: vpa ? 'upi' : 'bank', createdAt: Date.now() };
+  if (wallet) Object.assign(t, { account: 'amazon', paidBy: 'wallet', owner: 'shared', method: 'wallet' });
+  const category = pot ? 'transfer' : L.categorise(`${m.text} ${merchant} ${vpa}`, S.rules);
+  return applyKind(t, category, p.dir);
+}
+
+let syncing = null, lastTry = 0;
+async function syncInbox({ quiet = true } = {}) {
+  const { inboxUrl, inboxKey } = S.settings;
+  if (!inboxUrl || !inboxKey || syncing) return;
+  if (quiet && Date.now() - lastTry < 20000) return;
+  lastTry = Date.now();
+  syncing = (async () => {
+    const base = inboxUrl.replace(/\/+$/, '');
+    const auth = { Authorization: 'Bearer ' + inboxKey };
+    const res = await fetch(base + '/inbox', { headers: auth, cache: 'no-store' });
+    if (res.status === 401) throw new Error('The message server didn’t accept the app key. Check it in Settings.');
+    if (!res.ok) throw new Error('Couldn’t reach the message server.');
+    const { messages = [] } = await res.json();
+    const added = [], linked = [], done = [];
+    for (const m of messages) {
+      done.push(m.id);
+      if (S.txns.some(t => t.smsId === m.id)) continue;
+      const t = txnFromSms(m);
+      if (!t) continue;
+      if (t.smsRef && S.txns.some(x => x.smsRef === t.smsRef)) continue;
+      // Already typed in by hand? Link it instead of adding a second copy.
+      const flow = t.type === 'income' ? 'in' : 'out';
+      const twin = S.txns.find(x => !x.smsId && !x.bankLine && x.source !== 'bank' && x.amount === t.amount && Math.abs(L.daysBetween(x.date, t.date)) <= 1 && (x.type === 'income' ? 'in' : 'out') === flow && x.type !== 'topup');
+      if (twin) { twin.smsId = m.id; twin.smsRef = t.smsRef; if (!twin.payee && t.payee) twin.payee = t.payee; linked.push(twin); continue; }
+      added.push(t);
+    }
+    const p = period(0), before = L.categorySpend(S.txns, p, S.settings.budgetBasis);
+    if (added.length || linked.length) { await db.put('txns', ...added, ...linked); S.txns.push(...added); }
+    if (done.length) await fetch(base + '/inbox/ack', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: done }) });
+    S.settings.lastSync = Date.now(); await saveMeta();
+    if (added.length) {
+      const review = added.filter(t => t.needsReview).length;
+      render();
+      toast(`Added ${added.length} from bank messages${review ? ` · ${review} to sort` : ''}`);
+      // Same limit alerts as typing a spend in by hand.
+      const after = L.categorySpend(S.txns, p, S.settings.budgetBasis), rank = { none: 0, ok: 0, close: 1, over: 2 };
+      for (const c of S.categories.filter(c => c.limit)) {
+        const a = L.budgetState(before[c.id] || 0, c.limit, S.settings.alertAt).level, b = L.budgetState(after[c.id] || 0, c.limit, S.settings.alertAt).level;
+        if (rank[b] > rank[a]) toast(b === 'over' ? `${c.name} is over its limit by ${fmt((after[c.id] || 0) - c.limit)}` : `${c.name} is at ${Math.round(((after[c.id] || 0) / c.limit) * 100)}% of ${fmt(c.limit)}`, b === 'over' ? 'crit' : 'warn');
+      }
+    } else if (!quiet) { render(); toast(linked.length ? `Matched ${linked.length} you’d already added` : 'No new bank messages'); }
+  })();
+  try { await syncing; } catch (e) { if (!quiet) toast(e.message || 'Sync failed', 'warn'); } finally { syncing = null; }
+}
+
 // Apply a rule outcome (category or settle kind) to a transaction built from a bank line.
 function applyKind(t, category, dir) {
   delete t.settle; delete t.from; delete t.needsReview; delete t.person; delete t.kind;
@@ -709,6 +770,13 @@ function viewSettings() {
       <p class="muted">Top-ups go in with <b>+ → Top up</b>. Spends paid with <b>Amazon bal.</b> come out of it and default to shared.</p>
     </section>
     <section class="card pad">
+      <h2 class="card-h">Bank messages</h2>
+      <label class="field"><span>Message server</span><input name="inboxUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" value="${h(s.inboxUrl || '')}" placeholder="https://money-inbox….workers.dev"></label>
+      <label class="field"><span>App key</span><input name="inboxKey" type="password" autocomplete="off" spellcheck="false" value="${h(s.inboxKey || '')}" placeholder="Paste the app key"></label>
+      <p class="muted">${s.inboxUrl && s.inboxKey ? `Checked ${s.lastSync ? new Date(s.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'not yet'}. New bank SMS are added each time you open the app.` : 'Connect the server and bank SMS add themselves each time you open the app. See the README for the Shortcut.'}</p>
+      ${s.inboxUrl && s.inboxKey ? '<button type="button" class="btn ghost" data-act="sync-now">Check now</button>' : ''}
+    </section>
+    <section class="card pad">
       <h2 class="card-h">Jupiter Pots</h2>
       <label class="field"><span>In your pots right now (₹)</span><input name="potsOpening" type="number" inputmode="decimal" step="0.01" min="0" value="${(s.potsOpening || 0) / 100 || ''}" placeholder="0"></label>
       <p class="muted">Moves to and from pots in later statements update it. They’re savings, so they never count as spend.</p>
@@ -753,6 +821,9 @@ async function saveSettingsForm(form) {
   s.walletOpening = Math.max(0, L.toPaise(fd.get('walletOpening') || 0));
   s.balancesFrom = fd.get('balancesFrom') || null;
   s.potsOpening = Math.max(0, L.toPaise(fd.get('potsOpening') || 0));
+  const inboxUrl = String(fd.get('inboxUrl') || '').trim();
+  s.inboxUrl = /^https:\/\/[^\s/]+(\/.*)?$/.test(inboxUrl) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(inboxUrl) ? inboxUrl : '';
+  s.inboxKey = String(fd.get('inboxKey') || '').trim();
   await saveMeta();
 }
 
@@ -1317,6 +1388,7 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'paste-sms': pasteSms(); break;
+    case 'sync-now': syncInbox({ quiet: false }); break;
     case 'fill': draft.amountStr = String(Number(el.dataset.v) / 100); renderAdd(); break;
     case 'filter': S.filter = el.dataset.f; S.showCount = 120; render(); break;
     case 'more': S.showCount += 200; render(); break;
@@ -1504,6 +1576,8 @@ async function boot() {
   const v = location.hash.slice(1);
   if (v && (TABS.includes(v) || v === 'settings')) S.view = v;
   render();
+  syncInbox();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncInbox(); });
   // Prefill from a link: ?add&amount=250&merchant=Swiggy (for the Shortcuts recipe / bookmarks).
   const q = new URLSearchParams(location.search);
   if (q.has('add') || q.has('amount')) {

@@ -1,0 +1,16 @@
+# Money message inbox: holds bank SMS from the iPhone Shortcut until the app collects them.
+name = "money-inbox"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "INBOX"
+id = "local-dev-placeholder"
+
+[vars]
+APP_ORIGINS = "https://kingabuson.github.io,http://localhost:5174"
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   PHONE_KEY  the Shortcut sends messages with this
+#   APP_KEY    the app reads and clears the inbox with this

@@ -10,3 +10,8 @@ money-backup-*.json
 .DS_Store
 node_modules/
 .claude/
+
+# Message server local secrets and build output
+worker/.dev.vars
+.wrangler/
+worker/.wrangler/
