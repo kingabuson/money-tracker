@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 18; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 19; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -124,7 +124,7 @@ function txnRow(t) {
     else if (t.method && L.METHODS[t.method]) meta.push(L.METHODS[t.method]);
     if (t.owner === 'shared') meta.push('Shared');
     if (t.owner === 'partner') meta.push(`For ${n.partner}`);
-    if (t.owner === 'house') meta.push(`For the house`);
+    if (t.owner === 'house') meta.push(`House · off the rent`);
     if (t.paidBy === 'partner' && t.account !== 'amazon') meta.push(`${n.partner} paid`);
   }
   if (t.note) meta.push(t.note);
@@ -944,7 +944,7 @@ function renderAdd(keepFocus) {
   const d = draft;
   const amt = amountPaise();
   const ownerOpts = [['me', 'Me'], ['shared', 'Shared'], ['partner', n.partner]];
-  if (d.pay !== 'house') ownerOpts.push(['house', n.house]);
+  if (d.pay !== 'house') ownerOpts.push(['house', 'House']);
   const payOpts = L.PAY_OPTIONS.map(o => ({ ...o, label: o.id === 'friend' ? `${n.friend}’s card` : o.id === 'house' ? `${n.house}’s bill` : o.label }));
   const expenseCats = S.categories;
   const incomeCats = L.SYSTEM_CATEGORIES.filter(c => c.income || c.id === 'transfer');
@@ -996,7 +996,7 @@ function renderAdd(keepFocus) {
       <label class="date-chip">${icon('calendar')}<input type="date" name="date" value="${d.date}" max="${L.addDays(today(), 60)}" aria-label="Date"></label>
       <input class="note" name="note" value="${h(d.note)}" placeholder="${d.pay === 'house' ? 'e.g. November rent' : 'Note'}" aria-label="Note">
     </div>
-    ${d.owner === 'house' && d.type === 'expense' ? `<p class="hint">Paid for the house: it comes off what you owe ${h(n.house)} and doesn’t count as your spend.</p>` : ''}
+    ${d.owner === 'house' && d.type === 'expense' ? `<p class="hint">House spend: ${h(n.house)} adds it to the house total and takes it off your rent. It doesn’t count as your own spend.</p>` : ''}
     ${d.pay === 'house' && d.type === 'expense' ? `<p class="hint">${h(n.house)}’s monthly bill: adds to what you owe. Date it in the month it’s for.</p>` : ''}
     </div>
 
