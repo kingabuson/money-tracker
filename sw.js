@@ -1,5 +1,5 @@
 // Offline-first service worker: the whole app is cached; no data ever goes to a server.
-const VERSION = 'money-v12';
+const VERSION = 'money-v13';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/logic.js', './js/sms.js', './js/db.js', './js/importer.js',
@@ -7,8 +7,10 @@ const SHELL = [
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 
+// Fetch the shell fresh (not from the HTTP cache) and switch over straight away:
+// a home-screen app is rarely fully closed, so a waiting worker would never take over.
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

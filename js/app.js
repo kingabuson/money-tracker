@@ -1608,13 +1608,17 @@ async function boot() {
     history.replaceState(null, '', location.pathname + location.hash);
   }
   if ('serviceWorker' in navigator && (location.hostname !== 'localhost' || new URLSearchParams(location.search).has('sw'))) {
-    navigator.serviceWorker.register('./sw.js').then((reg) => {
-      reg.addEventListener('updatefound', () => {
-        const nw = reg.installing;
-        nw?.addEventListener('statechange', () => {
-          if (nw.state === 'installed' && navigator.serviceWorker.controller) toast('A new version is ready', 'info', { label: 'Reload', fn: () => location.reload() });
-        });
-      });
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    // A new version took over: reload into it, unless you're mid-entry.
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      if (sheet().open) { toast('Updated. Reload when you’re done', 'info', { label: 'Reload', fn: () => location.reload() }); return; }
+      reloaded = true; location.reload();
+    });
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // Check for a new version each time the app comes back to the front.
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
     }).catch(() => {});
   }
 }
