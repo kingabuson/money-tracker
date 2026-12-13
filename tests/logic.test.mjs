@@ -83,7 +83,8 @@ test('people: lent, borrowed and repaid', () => {
 test('budget alerts: close at the alert %, over at 100%', () => {
   assert.equal(L.budgetState(7900, 10000, 80).level, 'ok');
   assert.equal(L.budgetState(8000, 10000, 80).level, 'close');
-  assert.equal(L.budgetState(10000, 10000, 80).level, 'over');
+  assert.equal(L.budgetState(10000, 10000, 80).level, 'full');
+  assert.equal(L.budgetState(10001, 10000, 80).level, 'over');
   assert.equal(L.budgetState(10000, 0).level, 'none');
 });
 

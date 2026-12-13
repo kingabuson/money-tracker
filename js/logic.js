@@ -337,7 +337,8 @@ export function categorySpend(txns, period, basis) {
 export function budgetState(spent, limit, alertAt = 80) {
   if (!limit) return { level: 'none', ratio: 0 };
   const ratio = spent / limit;
-  if (ratio >= 1) return { level: 'over', ratio };
+  if (spent > limit) return { level: 'over', ratio };
+  if (spent === limit) return { level: 'full', ratio }; // paid exactly: done, not over
   if (ratio * 100 >= alertAt) return { level: 'close', ratio };
   return { level: 'ok', ratio };
 }

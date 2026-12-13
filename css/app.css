@@ -263,6 +263,7 @@ button.row:active { background: var(--surface-2); }
 .meter.close { --fill: var(--warning); --track: light-dark(oklch(0.95 0.05 85), oklch(0.32 0.05 80)); }
 .meter.over { --fill: var(--critical); --track: light-dark(oklch(0.94 0.03 25), oklch(0.3 0.05 25)); }
 .meter.goal { --fill: var(--ink); --track: var(--surface-2); }
+.meter.full { --fill: var(--good, var(--ink)); }
 .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 8px 2px 6px; border-radius: 999px; }
 .pill .i { inline-size: 13px; block-size: 13px; stroke-width: 2; }
 .pill.warn { background: light-dark(oklch(0.95 0.06 85), oklch(0.32 0.05 80)); color: light-dark(oklch(0.45 0.1 70), var(--warning)); }
@@ -527,3 +528,5 @@ details[open] > summary::before { rotate: 45deg; }
 .sub-btns .btn { flex: 1; }
 .amt .per { font-size: 0.8em; font-weight: 450; color: var(--ink-3); margin-inline-start: 1px; }
 .sync-now { margin-block-start: 12px; }
+.hero-note { margin-block-start: 12px; padding: 12px 14px; border-radius: max(0px, calc(var(--r-hero) - 20px)); background: rgb(255 255 255 / 0.06); display: grid; gap: 10px; justify-items: start; font-size: 14px; color: var(--ink-2); }
+.pill.done { color: var(--ink-2); background: var(--surface-2); }

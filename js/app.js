@@ -151,6 +151,7 @@ function meter(spent, limit, { label = '' } = {}) {
 function statusPill(level) {
   if (level === 'over') return `<span class="pill crit">${icon('alert')}Over</span>`;
   if (level === 'close') return `<span class="pill warn">${icon('alert')}Close</span>`;
+  if (level === 'full') return `<span class="pill done">${icon('check')}Paid</span>`;
   return '';
 }
 
@@ -182,6 +183,9 @@ function viewHome() {
   const left = pool - tot.spent;
   const perDay = pool ? Math.max(0, Math.floor((left - (tot.income ? dues : 0)) / daysLeft / 100) * 100) : 0;
 
+  // Calendar month, but the salary landed a few days before it starts: say so instead of showing 2000% of income.
+  const lateSalary = p.mode !== 'salary' && !S.txns.some(t => t.category === 'salary' && t.date >= p.start && t.date <= p.end)
+    ? S.txns.filter(t => t.category === 'salary' && t.date < p.start && L.daysBetween(t.date, p.start) <= 7).sort((a, b) => b.date.localeCompare(a.date))[0] : null;
   const alerts = homeAlerts(p, spend, friend, house);
   const budgetRows = S.categories.filter(c => c.limit || spend[c.id]).map(c => ({ c, s: spend[c.id] || 0 }))
     .sort((a, b) => (b.c.limit ? b.s / b.c.limit : 0) - (a.c.limit ? a.s / a.c.limit : 0) || b.s - a.s).slice(0, 5);
@@ -204,7 +208,8 @@ function viewHome() {
     </div>
     <p class="hero-num">${money(tot.spent)}</p>
     ${pool ? `<div class="hero-meter ${tot.spent > pool ? 'over' : tot.spent >= pool * S.settings.alertAt / 100 ? 'close' : ''}" aria-hidden="true"><span style="width:${Math.min(100, (tot.spent / pool) * 100)}%"></span></div>
-    <p class="hero-of">${Math.round((tot.spent / pool) * 100)}% of ${tot.income ? 'income' : 'your limits'} · ${fmt(pool)}</p>` : `<p class="hero-of">Add your salary or set limits to see what’s left.</p>`}
+    <p class="hero-of">${tot.spent > pool * 1.5 ? `${fmt(tot.spent - pool)} more than ${tot.income ? 'income' : 'your limits'} · ${fmt(pool)}` : `${Math.round((tot.spent / pool) * 100)}% of ${tot.income ? 'income' : 'your limits'} · ${fmt(pool)}`}</p>` : `<p class="hero-of">Add your salary or set limits to see what’s left.</p>`}
+    ${lateSalary ? `<div class="hero-note"><p>Your salary came on ${shortDate(lateSalary.date)}, just before this month, so it isn’t counted here.</p><button class="btn sm" data-act="month-salary">Count from salary day</button></div>` : ''}
     <dl class="kpis">
       <div><dt>Income</dt><dd>${fmt(tot.income, { compact: true })}</dd></div>
       <div><dt>Left</dt><dd class="${pool && left < 0 ? 'neg' : ''}">${pool ? fmt(left, { compact: true }) : '—'}</dd></div>
@@ -274,7 +279,7 @@ function budgetRow(c, s) {
     <span class="mrow-main">
       <span class="mrow-top"><span class="mrow-name">${h(c.name)}</span><span class="mrow-fig">${fmt(s)}${c.limit ? `<span class="of"> / ${fmt(c.limit)}</span>` : ''}</span></span>
       ${c.limit ? meter(s, c.limit, { label: c.name }) : '<span class="mrow-nolimit">No limit · tap to set</span>'}
-      ${c.limit && st.level !== 'ok' ? `<span class="mrow-state">${statusPill(st.level)}<span>${st.level === 'over' ? `${fmt(s - c.limit)} over` : `${fmt(c.limit - s)} left`}</span></span>` : ''}
+      ${c.limit && st.level !== 'ok' ? `<span class="mrow-state">${statusPill(st.level)}<span>${st.level === 'over' ? `${fmt(s - c.limit)} over` : st.level === 'full' ? '' : `${fmt(c.limit - s)} left`}</span></span>` : ''}
     </span></button></li>`;
 }
 
@@ -286,7 +291,7 @@ function homeAlerts(p, spend, friend, house) {
     if (!c.limit) continue;
     const s = spend[c.id] || 0;
     const st = L.budgetState(s, c.limit, S.settings.alertAt);
-    if (st.level === 'none' || st.level === 'ok' || S.dismissed[key(c.id + st.level)]) continue;
+    if (st.level === 'none' || st.level === 'ok' || st.level === 'full' || S.dismissed[key(c.id + st.level)]) continue;
     const msg = st.level === 'over' ? `<b>${h(c.name)}</b> is over its limit by ${fmt(s - c.limit)}.` : `<b>${h(c.name)}</b> is at ${Math.round(st.ratio * 100)}%: ${fmt(c.limit - s)} left this month.`;
     out.push(alertItem(st.level === 'over' ? 'crit' : 'warn', msg, key(c.id + st.level)));
   }
@@ -679,7 +684,7 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
       render();
       toast(`Added ${added.length} from bank messages${review ? ` · ${review} to sort` : ''}`);
       // Same limit alerts as typing a spend in by hand.
-      const after = L.categorySpend(S.txns, p, S.settings.budgetBasis), rank = { none: 0, ok: 0, close: 1, over: 2 };
+      const after = L.categorySpend(S.txns, p, S.settings.budgetBasis), rank = { none: 0, ok: 0, full: 0, close: 1, over: 2 };
       for (const c of S.categories.filter(c => c.limit)) {
         const a = L.budgetState(before[c.id] || 0, c.limit, S.settings.alertAt).level, b = L.budgetState(after[c.id] || 0, c.limit, S.settings.alertAt).level;
         if (rank[b] > rank[a]) toast(b === 'over' ? `${c.name} is over its limit by ${fmt((after[c.id] || 0) - c.limit)}` : `${c.name} is at ${Math.round(((after[c.id] || 0) / c.limit) * 100)}% of ${fmt(c.limit)}`, b === 'over' ? 'crit' : 'warn');
@@ -1116,7 +1121,7 @@ async function saveDraft() {
   if (c && c.limit && t.date >= p.start && t.date <= p.end) {
     const a = L.budgetState(before[c.id] || 0, c.limit, S.settings.alertAt).level;
     const b = L.budgetState(after[c.id] || 0, c.limit, S.settings.alertAt).level;
-    const rank = { none: 0, ok: 0, close: 1, over: 2 };
+    const rank = { none: 0, ok: 0, full: 0, close: 1, over: 2 };
     if (rank[b] > rank[a]) {
       alerted = true;
       toast(b === 'over' ? `${c.name} is over its limit by ${fmt((after[c.id] || 0) - c.limit)}` : `${c.name} is at ${Math.round(((after[c.id] || 0) / c.limit) * 100)}% of ${fmt(c.limit)}`, b === 'over' ? 'crit' : 'warn');
@@ -1393,6 +1398,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'paste-sms': pasteSms(); break;
     case 'sync-now': syncInbox({ quiet: false }); break;
+    case 'month-salary': S.settings.monthMode = 'salary'; await saveMeta(); render(); toast('Months now run from salary day'); break;
     case 'fill': draft.amountStr = String(Number(el.dataset.v) / 100); renderAdd(); break;
     case 'filter': S.filter = el.dataset.f; S.showCount = 120; render(); break;
     case 'more': S.showCount += 200; render(); break;
