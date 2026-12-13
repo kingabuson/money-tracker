@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 21; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 22; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -79,6 +79,7 @@ function render() {
 }
 
 function afterRender() {
+  wireLineCharts();
   // Fade the edges of horizontal scrollers only when they actually overflow.
   for (const el of document.querySelectorAll('.hscroll')) {
     const update = () => {
@@ -185,7 +186,7 @@ function viewHome() {
   const have = (bank.balance ?? 0) + wallet.balance;
   const dues = (friend.dueNow > 0 && friend.dueDate <= p.end ? friend.dueNow : 0) + Math.max(0, house.owed);
   const perDay = Math.max(0, Math.floor((have - dues) / daysLeft / 100) * 100);
-  const toSort = S.txns.filter(t => t.needsReview && t.date >= p.start && t.date <= p.end).length;
+  const shops = sortShopsLeft();
   const walletSpent = S.txns.filter(t => t.type === 'expense' && t.account === 'amazon' && t.date >= p.start && t.date <= p.end).reduce((a, t) => a + t.amount, 0);
 
   // Calendar month, but the salary landed a few days before it starts: say so instead of showing 2000% of income.
@@ -230,13 +231,15 @@ function viewHome() {
   </section>
 
   <div class="quick">
-    <button class="quick-btn" data-act="source" data-f="${toSort ? 'review' : 'all'}">${icon('activity')}<span>Payments</span>${toSort ? `<span class="quick-badge">${toSort} to sort</span>` : ''}</button>
+    <button class="quick-btn" data-act="source" data-f="all">${icon('activity')}<span>Payments</span></button>
+    ${shops ? `<button class="quick-btn" data-act="sort-start">${icon('sparkles')}<span>Sort</span><span class="quick-badge">${shops} shop${shops > 1 ? 's' : ''}</span></button>` : ''}
   </div>
 
   <section class="card pad month" aria-labelledby="month-h">
     <div class="month-top"><h2 id="month-h">${basis === 'mine' ? 'You’ve spent' : 'You both spent'}</h2><p class="month-num">${fmt(tot.spent)}</p></div>
     ${pool ? `<div class="meter ${tot.spent > pool ? 'over' : tot.spent >= pool * S.settings.alertAt / 100 ? 'close' : 'ok'}" aria-hidden="true"><span style="width:${Math.min(100, (tot.spent / pool) * 100)}%"></span></div>
     <p class="month-of">${tot.spent > pool ? `${fmt(tot.spent - pool)} more than` : `${fmt(pool - tot.spent)} left of`} ${tot.income ? 'income' : 'your limits'} · ${fmt(pool)}</p>` : '<p class="month-of">Add your salary or set limits to compare.</p>'}
+    <button class="link month-link" data-go="plan">See where it went</button>
   </section>
 
   ${alerts.length ? `<section class="alerts" aria-label="Alerts"><ul role="list">${alerts.join('')}</ul></section>` : ''}
@@ -311,7 +314,7 @@ function homeAlerts(p, spend, friend, house) {
     if (!S.dismissed[k]) out.push(alertItem('info', `${house.open.map(b => h(b.note || shortDate(b.date))).join(' + ')} still open with ${h(n.house)}: ${fmt(house.owed)} to pay.`, k, `<button class="link" data-act="house-detail">Details</button>`));
   }
   const rc = reviewCount();
-  if (rc) out.push(alertItem('info', `${rc} bank line${rc > 1 ? 's need' : ' needs'} a category.`, null, `<button class="link" data-go="bank">Sort out</button>`));
+  if (rc) out.push(alertItem('info', `${rc} bank line${rc > 1 ? 's need' : ' needs'} a category.`, null, `<button class="link" data-act="sort-start">Sort out</button>`));
   const lb = S.settings.lastBackup;
   if (S.txns.length > 10 && (!lb || L.daysBetween(lb.slice(0, 10), today()) > 14)) {
     const k = `backup:${today().slice(0, 7)}`;
@@ -338,6 +341,7 @@ function filteredTxns() {
     if (f === 'amazon' && !(t.account === 'amazon' || t.type === 'topup' || t.method === 'amazonupi')) return false;
     if (f === 'shared' && !(t.owner === 'shared' || t.paidBy === 'partner' || (t.type === 'settle' && t.settle === 'partner'))) return false;
     if (f === 'review' && !t.needsReview) return false;
+    if (f.startsWith('cat:') && t.category !== f.slice(4)) return false;
     if (f === 'income' && t.type !== 'income') return false;
     if (f === 'people' && t.type !== 'iou') return false;
     if (q) {
@@ -362,8 +366,10 @@ function viewActivity() {
   <header class="top"><div><h1 class="display">Activity</h1><p class="sub">${list.length} entr${list.length === 1 ? 'y' : 'ies'}</p></div></header>
   <div class="search">${icon('search')}<input type="search" id="search" placeholder="Search merchant, note, amount" value="${h(S.search)}" aria-label="Search activity" enterkeyhint="search"></div>
   <div class="hscroll chips" role="group" aria-label="Filter">
+    ${S.filter.startsWith('cat:') ? `<button class="chip on" data-act="filter" data-f="all" aria-pressed="true" data-text="${h(cat(S.filter.slice(4)).name)} ✕" aria-label="${h(cat(S.filter.slice(4)).name)}: clear filter">${h(cat(S.filter.slice(4)).name)} ✕</button>` : ''}
     ${chips.map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-act="filter" data-f="${k}" aria-pressed="${S.filter === k}" data-text="${h(l)}">${h(l)}</button>`).join('')}
   </div>
+  ${S.filter === 'review' && list.length ? `<button class="btn wide sort-cta" data-act="sort-start">${icon('sparkles')}<span>Sort them one shop at a time</span></button>` : ''}
   ${groups.length ? groups.map(g => {
     const dayOut = g.items.reduce((a, t) => a + L.spendAmount(t, S.settings.budgetBasis), 0);
     return `<section class="day"><h2 class="day-h"><span>${L.dayLabel(g.date)}</span>${dayOut ? `<span class="day-t">${fmt(dayOut)}</span>` : ''}</h2><ul class="card rows" role="list">${g.items.map(txnRow).join('')}</ul></section>`;
@@ -388,15 +394,20 @@ function viewPlan() {
   const subTotal = confirmed.reduce((a, r) => a + r.monthly, 0);
   const savedPct = tot.income ? Math.round((tot.saved / tot.income) * 100) : null;
   const selIdx = series.findIndex(s => s.p.start === p.start);
+  const prevP = L.budgetPeriod(L.addDays(p.start, -1), S.settings, S.txns);
 
   return `
-  <header class="top"><div><h1 class="display">Plan</h1><p class="sub">${basis === 'mine' ? 'Your share of spends' : 'Everything you both spend'}</p></div></header>
+  <header class="top"><div><h1 class="display">Insights</h1><p class="sub">${basis === 'mine' ? 'Your share of spends' : 'Everything you both spend'}</p></div></header>
 
   <div class="period-switch" role="group" aria-label="Choose month">
     <button class="icon-btn" data-act="period" data-d="1" aria-label="Previous month">${icon('chev-l')}</button>
     <div><p class="ps-label">${h(p.label)}</p><p class="ps-sub">${shortDate(p.start)} – ${shortDate(p.end)}</p></div>
     <button class="icon-btn" data-act="period" data-d="-1" aria-label="Next month" ${S.periodOffset === 0 ? 'disabled' : ''}>${icon('chev-r')}</button>
   </div>
+
+  ${whereItWent(spend, tot.spent)}
+  ${dayByDay(p, prevP, tot.income)}
+  ${paidFrom(L.spendBySource(S.txns, p, basis))}
 
   <section class="card pad" aria-labelledby="ivs-h">
     <h2 id="ivs-h" class="card-h">Income vs spend</h2>
@@ -416,6 +427,8 @@ function viewPlan() {
       <tbody>${series.map(s => `<tr><th scope="row">${h(s.p.label)}</th><td>${fmt(s.income)}</td><td>${fmt(s.spent)}</td><td>${fmt(s.saved)}</td></tr>`).join('')}</tbody></table>
     </details>
   </section>
+
+  ${topPlacesCard(L.topPlaces(S.txns, p, basis, 6))}
 
   <section aria-labelledby="lim-h">
     <div class="sec-head"><h2 id="lim-h">Budgets</h2><span class="sec-note">${limitTotal ? `${fmt(cats.reduce((a, { c, s }) => a + (c.limit ? s : 0), 0))} of ${fmt(limitTotal)} in limits` : 'Tap a category to set a limit'}</span></div>
@@ -446,6 +459,168 @@ function viewPlan() {
     })()}
     ${!recurring.length ? `<div class="card">${empty('subscriptions', 'None found yet', 'Monthly repeats show up here once there are two or more months of data. Import your statement to find them faster.')}</div>` : ''}
   </section>`;
+}
+
+// ---------- insights: charts ----------
+// Built to the dataviz method: one axis, thin marks, a legend for two or more series, values
+// in the readout and a table view, validated categorical slots (--s1..--s4) for sources.
+const tickFmt = (p) => { const v = p / 100; return v >= 1e5 ? `₹${+(v / 1e5).toFixed(1)}L` : v >= 1000 ? `₹${+(v / 1000).toFixed(v >= 1e4 ? 0 : 1)}K` : `₹${Math.round(v)}`; };
+const share = (v, tot) => tot ? Math.round((v / tot) * 100) : 0;
+
+function whereItWent(spend, total) {
+  const p = period();
+  const unsorted = S.txns.filter(t => t.needsReview && t.date >= p.start && t.date <= p.end).reduce((a, t) => a + L.spendAmount(t, S.settings.budgetBasis), 0);
+  const rows = Object.entries(spend).filter(([, v]) => v > 0).map(([id, v]) => ({ c: cat(id), v })).sort((a, b) => b.v - a.v);
+  if (!rows.length) return '';
+  const max = rows[0].v;
+  return `<section class="card pad" aria-labelledby="where-h">
+    <div class="viz-head"><h2 id="where-h" class="card-h">Where it went</h2><span class="viz-fig">${fmt(total)}</span></div>
+    <p class="viz-sub">By category. Tap one to see its months.</p>
+    ${unsorted ? `<p class="viz-note">${fmt(unsorted)} of this is in Other because it isn’t sorted yet. <button class="link" data-act="sort-start">Sort now</button></p>` : ''}
+    <ul class="rank" role="list">${rows.map(({ c, v }) => `<li><button class="rank-row" data-act="cat" data-id="${h(c.id)}" aria-label="${h(c.name)}: ${fmt(v)}, ${share(v, total)}% of spend">
+      <span class="tile cat sm" style="--h:${hueFor(c.id)}" aria-hidden="true">${icon(c.icon)}</span>
+      <span class="rank-main"><span class="rank-top"><span class="rank-name">${h(c.name)}</span><span class="rank-fig">${fmt(v)}</span></span>
+      <span class="rank-track" aria-hidden="true"><span class="rank-bar" style="inline-size:${Math.max(1.5, (v / max) * 100)}%"></span><span class="rank-pct">${share(v, total)}%</span></span></span>
+    </button></li>`).join('')}</ul>
+  </section>`;
+}
+
+// Running total through the salary month, against the month before, with income as a reference line.
+function dayByDay(p, prevP, income) {
+  const basis = S.settings.budgetBasis;
+  const cur = L.cumulativeByDay(S.txns, p, basis), prev = L.cumulativeByDay(S.txns, prevP, basis);
+  const isNow = today() >= p.start && today() <= p.end;
+  const upto = isNow ? L.daysBetween(p.start, today()) : cur.length - 1;
+  const shown = cur.slice(0, upto + 1);
+  if (!shown.at(-1) && !prev.at(-1)) return '';
+  const n = Math.max(cur.length, prev.length, 2);
+  const W = 320, H = 172, l = 44, r = 10, t = 16, b = 24;
+  const top = L.niceTicks(Math.max(1, ...shown, ...prev, income || 0), 4).at(-1);
+  const x = (i) => +(l + (i / (n - 1)) * (W - l - r)).toFixed(1);
+  const y = (v) => +(t + (1 - v / top) * (H - t - b)).toFixed(1);
+  const line = (arr) => arr.map((v, i) => `${i ? 'L' : 'M'}${x(i)},${y(v)}`).join('');
+  const area = `${line(shown)}L${x(shown.length - 1)},${y(0)}L${x(0)},${y(0)}Z`;
+  const ticks = L.niceTicks(top, 4);
+  const dateAt = (i) => L.addDays(p.start, i);
+  const xLabels = [0, Math.round((n - 1) / 2), n - 1];
+  const data = { cur: shown, prev, start: p.start, prevStart: prevP.start, n, l, r, W, now: isNow };
+  const weekRows = [...new Set([...Array.from({ length: Math.floor((n - 1) / 7) }, (_, k) => (k + 1) * 7 - 1), upto])].filter(i => i <= Math.max(upto, prev.length - 1)).sort((a, c) => a - c);
+  return `<section class="card pad" aria-labelledby="dbd-h">
+    <div class="viz-head"><h2 id="dbd-h" class="card-h">Day by day</h2></div>
+    <p class="viz-read" aria-live="polite" data-default></p>
+    <div class="legend" aria-hidden="true"><span><i class="lk s1"></i>${isNow ? 'This month' : h(p.label)}</span><span><i class="lk prev"></i>${h(prevP.label)}</span>${income ? '<span><i class="lk ref"></i>Income</span>' : ''}</div>
+    <div class="viz-line" tabindex="0" role="group" aria-label="Running spend by day. Use the arrow keys to move through the days." data-viz='${h(JSON.stringify(data))}'>
+      <svg viewBox="0 0 ${W} ${H}" aria-hidden="true">
+        ${ticks.map(v => `<line class="grid" x1="${l}" x2="${W - r}" y1="${y(v)}" y2="${y(v)}"/><text class="tick" x="${l - 6}" y="${y(v) + 3.5}" text-anchor="end">${tickFmt(v)}</text>`).join('')}
+        ${xLabels.map((i, k) => `<text class="tick" x="${x(i)}" y="${H - 6}" text-anchor="${k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}">${h(shortDate(dateAt(i)))}</text>`).join('')}
+        ${income && income <= top ? `<line class="ref" x1="${l}" x2="${W - r}" y1="${y(income)}" y2="${y(income)}"/><text class="ref-t" x="${l + 4}" y="${y(income) - 5}">Income ${h(tickFmt(income))}</text>` : ''}
+        <path class="prev" d="${line(prev)}"/>
+        <path class="wash" d="${area}"/>
+        <path class="cur" d="${line(shown)}"/>
+        <line class="cross" x1="0" x2="0" y1="${t}" y2="${H - b}"/>
+        <circle class="dot prev-dot" r="4" cx="-20" cy="-20"/>
+        <circle class="dot cur-dot" r="4" cx="${x(shown.length - 1)}" cy="${y(shown.at(-1))}"/>
+      </svg>
+    </div>
+    <details class="table-view"><summary>Show as table</summary>
+      <table><thead><tr><th scope="col">Day</th><th scope="col">${isNow ? 'This month' : h(p.label)}</th><th scope="col">${h(prevP.label)}</th></tr></thead>
+      <tbody>${weekRows.map(i => `<tr><th scope="row">${h(shortDate(dateAt(i)))}</th><td>${i <= upto ? fmt(cur[i]) : '—'}</td><td>${i < prev.length ? fmt(prev[i]) : '—'}</td></tr>`).join('')}</tbody></table>
+    </details>
+  </section>`;
+}
+
+// Crosshair and readout for the day-by-day chart: pointer, touch and arrow keys.
+function wireLineCharts() {
+  for (const box of document.querySelectorAll('.viz-line')) {
+    const d = JSON.parse(box.dataset.viz);
+    const svg = box.querySelector('svg'), card = box.closest('section');
+    const read = card.querySelector('.viz-read'), cross = svg.querySelector('.cross');
+    const cd = svg.querySelector('.cur-dot'), pd = svg.querySelector('.prev-dot');
+    const W = d.W;
+    const xs = (i) => d.l + (i / (d.n - 1)) * (W - d.l - d.r);
+    const yOf = (path, i) => { const seg = path.getAttribute('d').split(/[ML]/).filter(Boolean)[i]; return seg ? Number(seg.split(',')[1]) : null; };
+    const curP = svg.querySelector('path.cur'), prevP = svg.querySelector('path.prev');
+    const last = d.cur.length - 1;
+    const show = (i, active) => {
+      i = Math.max(0, Math.min(d.n - 1, i));
+      const ci = Math.min(i, last);
+      const date = L.addDays(d.start, i);
+      const cv = i <= last ? d.cur[i] : null, pv = i < d.prev.length ? d.prev[i] : null;
+      cross.setAttribute('x1', xs(i)); cross.setAttribute('x2', xs(i)); cross.classList.toggle('on', active);
+      cd.setAttribute('cx', xs(ci)); cd.setAttribute('cy', yOf(curP, ci));
+      if (pv != null && active) { pd.setAttribute('cx', xs(i)); pd.setAttribute('cy', yOf(prevP, i)); } else { pd.setAttribute('cx', -20); }
+      read.replaceChildren();
+      const strong = document.createElement('b'); strong.textContent = fmt(cv ?? d.cur[last]);
+      const by = document.createElement('span'); by.textContent = ` spent by ${shortDate(i <= last ? date : L.addDays(d.start, last))}`;
+      read.append(strong, by);
+      if (pv != null) { const sub = document.createElement('span'); sub.className = 'viz-read-sub'; sub.textContent = `${fmt(pv)} by this day the month before`; read.append(sub); }
+    };
+    let cur = last;
+    show(cur, false);
+    const at = (e) => { const rc = svg.getBoundingClientRect(); const px = ((e.clientX - rc.left) / rc.width) * W; return Math.round(((px - d.l) / (W - d.l - d.r)) * (d.n - 1)); };
+    box.addEventListener('pointermove', (e) => { cur = at(e); show(cur, true); });
+    box.addEventListener('pointerdown', (e) => { cur = at(e); show(cur, true); });
+    box.addEventListener('pointerleave', () => { cur = last; show(cur, false); });
+    box.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      cur = e.key === 'Home' ? 0 : e.key === 'End' ? d.n - 1 : cur + (e.key === 'ArrowRight' ? 1 : -1);
+      cur = Math.max(0, Math.min(d.n - 1, cur)); show(cur, true);
+    });
+    box.addEventListener('blur', () => { cur = last; show(cur, false); });
+  }
+}
+
+const SOURCE_SLOTS = { jupiter: 1, amazon: 2, friend: 3, other: 4 }; // colour follows the source, never its rank
+function paidFrom(src) {
+  const n = names();
+  const label = { jupiter: 'Jupiter', amazon: 'Amazon Pay', friend: `${n.friend}’s card`, other: 'Cash & other' };
+  const parts = L.SOURCES.map(k => ({ k, l: label[k], v: src[k] })).filter(x => x.v > 0);
+  const tot = parts.reduce((a, x) => a + x.v, 0);
+  if (!tot) return '';
+  return `<section class="card pad" aria-labelledby="src-h">
+    <div class="viz-head"><h2 id="src-h" class="card-h">Paid from</h2></div>
+    <div class="segbar" role="img" aria-label="${h(parts.map(x => `${x.l} ${fmt(x.v)}, ${share(x.v, tot)}%`).join('; '))}">
+      ${parts.map(x => `<span class="segbar-part s${SOURCE_SLOTS[x.k]}" style="flex-grow:${x.v}" title="${h(`${x.l}: ${fmt(x.v)} (${share(x.v, tot)}%)`)}">${share(x.v, tot) >= 14 ? `${share(x.v, tot)}%` : ''}</span>`).join('')}
+    </div>
+    <ul class="seg-legend" role="list">${parts.map(x => `<li><i class="sw s${SOURCE_SLOTS[x.k]}" aria-hidden="true"></i><span class="seg-l">${h(x.l)}</span><span class="seg-v">${fmt(x.v)}</span></li>`).join('')}</ul>
+  </section>`;
+}
+
+function topPlacesCard(list) {
+  if (!list.length) return '';
+  const max = list[0].total;
+  return `<section class="card pad" aria-labelledby="top-h">
+    <div class="viz-head"><h2 id="top-h" class="card-h">Top places</h2></div>
+    <ul class="rank" role="list">${list.map(g => `<li><button class="rank-row" data-act="place" data-q="${h(g.name)}" aria-label="${h(g.name)}: ${fmt(g.total)} over ${g.count} payment${g.count > 1 ? 's' : ''}">
+      <span class="rank-main"><span class="rank-top"><span class="rank-name">${h(g.name)}<span class="rank-n"> · ${g.count}×</span></span><span class="rank-fig">${fmt(g.total)}</span></span>
+      <span class="rank-track" aria-hidden="true"><span class="rank-bar" style="inline-size:${Math.max(1.5, (g.total / max) * 100)}%"></span></span></span>
+    </button></li>`).join('')}</ul>
+  </section>`;
+}
+
+// One category: six months of columns (this one highlighted, the rest grey), its average, its payments.
+function catSheet(id) {
+  const c = cat(id);
+  const basis = S.settings.budgetBasis;
+  const p = period();
+  const periods = L.previousPeriods(p, S.settings, S.txns, 6).reverse();
+  const vals = L.categoryTrend(S.txns, periods, basis, id);
+  const max = Math.max(1, ...vals);
+  const top = L.niceTicks(max, 3).at(-1);
+  const past = vals.slice(0, -1).filter(v => v > 0);
+  const avg = past.length ? Math.round(past.reduce((a, v) => a + v, 0) / past.length) : 0;
+  const now = vals.at(-1), before = vals.at(-2) || 0;
+  const items = sortTxns(S.txns.filter(t => t.category === id && t.date >= p.start && t.date <= p.end && L.spendAmount(t, basis)));
+  openSheet(`<div class="sheet-head"><h1 class="sheet-title"><span class="tile cat sm" style="--h:${hueFor(c.id)}">${icon(c.icon)}</span>${h(c.name)}</h1><button class="icon-btn" data-act="close" aria-label="Close">${icon('x')}</button></div>
+    <p class="cat-now"><b>${fmt(now)}</b> in ${h(p.label)}${before ? `<span class="cat-delta ${now > before ? 'up' : 'down'}">${now > before ? '↑' : '↓'} ${fmt(Math.abs(now - before))} vs ${h(periods.at(-2).label)}</span>` : ''}</p>
+    <div class="cols" role="img" aria-label="${h(periods.map((pp, i) => `${pp.label} ${fmt(vals[i])}`).join('; '))}${avg ? `; average ${fmt(avg)}` : ''}">
+      ${avg ? `<span class="cols-ref" style="--r:${(avg / top).toFixed(4)}"><span>Avg ${h(tickFmt(avg))}</span></span>` : ''}
+      ${periods.map((pp, i) => `<span class="col-g ${i === periods.length - 1 ? 'on' : ''}" style="--r:${(vals[i] / top).toFixed(4)}"><span class="col-v">${i === periods.length - 1 && vals[i] ? h(tickFmt(vals[i])) : ''}</span><span class="col"></span><span class="col-x">${h(pp.label.slice(0, 3))}</span></span>`).join('')}
+    </div>
+    <details class="table-view"><summary>Show as table</summary><table><thead><tr><th scope="col">Month</th><th scope="col">Spent</th></tr></thead><tbody>${periods.map((pp, i) => `<tr><th scope="row">${h(pp.label)}</th><td>${fmt(vals[i])}</td></tr>`).join('')}</tbody></table></details>
+    ${items.length ? `<ul class="rows" role="list">${items.slice(0, 25).map(txnRow).join('')}</ul>` : `<p class="hint">Nothing in ${h(p.label)} yet.</p>`}
+    <div class="sheet-actions"><button class="btn ghost" data-act="limit" data-cat="${h(c.id)}">${c.limit ? `Limit ${fmt(c.limit)}` : 'Set a limit'}</button><button class="btn primary wide" data-act="cat-payments" data-id="${h(c.id)}">See all in Payments</button></div>`, { label: c.name, cls: 'tall' });
 }
 
 function monthsTo(date) { return Math.max(0, Math.round(L.daysBetween(today(), date) / 30.4)); }
@@ -1420,15 +1595,116 @@ function averageSpend(catId) {
   return nonZero.length ? Math.round(nonZero.reduce((a, b) => a + b, 0) / nonZero.length) : 0;
 }
 
-function groupSheet(key) {
-  const g = groupByPayee(S.txns.filter(t => t.needsReview)).find(x => x.key === key);
-  if (!g) return;
+function sortOptions(dir) {
   const n = names();
-  const opts = g.dir === 'in'
+  return dir === 'in'
     ? [['salary', 'Salary', 'salary'], ['income', 'Other income', 'income'], ['transfer', 'Transfer / savings', 'transfer'], ['settle:partner', `${n.partner} paid me`, 'users'],
        ...S.people.flatMap(pp => [[`iou:got:${pp.id}`, `${pp.name} paid back`, 'person'], [`iou:borrowed:${pp.id}`, `Borrowed from ${pp.name}`, 'person']])]
     : [...S.categories.map(c => [c.id, c.name, c.icon]), ['transfer', 'Transfer / savings', 'transfer'], ['settle:friend', `Paid ${n.friend} back`, 'card'], ['settle:house', `Paid ${n.house}`, 'rent'], ['settle:partner', `Paid ${n.partner}`, 'users'],
        ...S.people.flatMap(pp => [[`iou:repaid:${pp.id}`, `Paid ${pp.name} back`, 'person'], [`iou:lent:${pp.id}`, `Lent to ${pp.name}`, 'person']])];
+}
+
+// File every line in a payee group, optionally remember it as a rule (with who it's for), and
+// return copies of everything changed so the step can be undone.
+async function fileGroup(g, v, { remember = false, owner = null } = {}) {
+  const before = [], touched = [];
+  const file = (t, dir) => {
+    before.push(structuredClone(t));
+    applyKind(t, v, dir);
+    if (owner && t.type === 'expense') t.owner = owner;
+    touched.push(t);
+  };
+  const rulesBefore = structuredClone(S.rules);
+  for (const t of g.items) file(t, g.dir);
+  if (remember && (g.payee || g.merchant)) {
+    const match = L.normalise(g.payee || g.merchant);
+    S.rules = S.rules.filter(r => r.match !== match);
+    S.rules.push({ match, category: v, ...(owner && owner !== 'me' && g.dir === 'out' ? { owner } : {}) });
+    // Apply the new rule to other open lines too.
+    for (const t of S.txns.filter(t => t.needsReview && L.normalise([t.narration, t.merchant, t.payee].join(' ')).includes(match))) file(t, t.type === 'income' ? 'in' : 'out');
+  }
+  await db.put('txns', ...touched);
+  await saveMeta();
+  return { before, rulesBefore, count: touched.length };
+}
+
+// ---------- sort: one shop at a time ----------
+// Every payment still without a category, grouped by shop or UPI handle. This month's shops come
+// first, spends before money in, then the ones with the most payments. One tap files the whole
+// group and moves on.
+let sortQ = null;
+function sortGroups() {
+  const p = period(0);
+  const recent = (g) => g.items.some(t => t.date >= p.start) ? 1 : 0;
+  return groupByPayee(S.txns.filter(t => t.needsReview)).filter(g => !sortQ?.skipped.has(g.key))
+    .sort((a, b) => recent(b) - recent(a) || (a.dir === 'out' ? 0 : 1) - (b.dir === 'out' ? 0 : 1) || b.items.length - a.items.length || b.total - a.total);
+}
+const sortShopsLeft = () => groupByPayee(S.txns.filter(t => t.needsReview)).length;
+
+function startSort() { sortQ = { done: 0, skipped: new Set(), undo: null, owner: 'me' }; sortSheet(); }
+
+function sortSheet() {
+  const gs = sortGroups();
+  const g = gs[0];
+  const undo = sortQ.undo ? `<p class="sort-last">${icon('check')}<span class="sort-last-t">${h(sortQ.undo.label)}</span><button type="button" class="link" data-act="sort-undo">Undo</button></p>` : '';
+  if (!g) {
+    openSheet(`<div class="sheet-head"><h1 class="sheet-title">All sorted</h1><button class="icon-btn" data-act="sort-close" aria-label="Close">${icon('x')}</button></div>
+      <p class="muted">${sortQ.done ? `You sorted ${sortQ.done} shop${sortQ.done > 1 ? 's' : ''}.` : 'Nothing is waiting for a category.'}${sortQ.skipped.size ? ` ${sortQ.skipped.size} skipped for later.` : ''}</p>
+      ${undo}
+      <div class="sheet-actions"><button class="btn primary wide" data-act="sort-close">Done</button></div>`, { label: 'Sort payments' });
+    return;
+  }
+  const n = names();
+  const recent = sortTxns(g.items.slice()).slice(0, 3);
+  const owners = [['me', 'Me'], ['shared', 'Shared'], ['partner', n.partner], ['house', 'House']];
+  openSheet(`<form id="sort-form" class="sorter" data-key="${h(g.key)}">
+    <div class="sheet-head">
+      <div class="sort-top"><p class="eyebrow">${gs.length} shop${gs.length > 1 ? 's' : ''} to sort${sortQ.done ? ` · ${sortQ.done} done` : ''}</p><h1 class="sheet-title">${h(g.merchant)}</h1></div>
+      <button type="button" class="icon-btn" data-act="sort-close" aria-label="Close">${icon('x')}</button>
+    </div>
+    ${undo}
+    <p class="muted">${g.dir === 'in' ? 'Money in · ' : ''}${g.items.length} payment${g.items.length > 1 ? 's' : ''} · ${fmt(g.total)}${g.payee ? ` · <span class="mono">${h(g.payee)}</span>` : ''}</p>
+    <ul class="sort-peek" role="list">${recent.map(t => `<li><span>${h(L.dayLabel(t.date))}</span><span class="sort-amt">${fmt(t.amount)}</span></li>`).join('')}${g.items.length > 3 ? `<li class="more">and ${g.items.length - 3} more</li>` : ''}</ul>
+    ${g.dir === 'out' ? `<fieldset class="seg-field"><legend>Who it’s for</legend><div class="seg compact">
+      ${owners.map(([k, l]) => `<label data-text="${h(l)}"><input type="radio" name="owner" value="${k}" ${sortQ.owner === k ? 'checked' : ''}>${h(l)}</label>`).join('')}
+    </div></fieldset>` : ''}
+    <p class="sort-ask">What is it? One tap files ${g.items.length > 1 ? `all ${g.items.length}` : 'it'}.</p>
+    <div class="opt-grid" role="radiogroup" aria-label="What is it?">
+      ${sortOptions(g.dir).map(([v, l, ic]) => `<label class="cat-opt" style="--h:${hueFor(v)}"><input type="radio" name="cat" value="${h(v)}"><span class="tile cat">${icon(ic)}</span><span class="cat-name">${h(l)}</span></label>`).join('')}
+    </div>
+    <label class="check"><input type="checkbox" name="remember" checked><span>Always file this shop this way</span></label>
+    <div class="sheet-actions"><button type="button" class="btn ghost wide" data-act="sort-skip">Skip for now</button></div>
+  </form>`, { label: 'Sort payments', cls: 'tall' });
+}
+
+async function sortPick(form) {
+  const fd = new FormData(form);
+  const v = fd.get('cat');
+  const g = sortGroups().find(x => x.key === form.dataset.key);
+  if (!g || !v) return;
+  const owner = g.dir === 'out' ? (fd.get('owner') || 'me') : null;
+  const res = await fileGroup(g, v, { remember: !!fd.get('remember'), owner });
+  sortQ.undo = { ...res, label: `${g.merchant} → ${ruleLabel(v)}` };
+  sortQ.done++;
+  render();
+  sortSheet();
+}
+
+async function sortUndo() {
+  const u = sortQ?.undo;
+  if (!u) return;
+  for (const old of u.before) { const i = S.txns.findIndex(x => x.id === old.id); if (i >= 0) S.txns[i] = old; }
+  await db.put('txns', ...u.before);
+  S.rules = u.rulesBefore;
+  await saveMeta();
+  sortQ.undo = null; sortQ.done = Math.max(0, sortQ.done - 1);
+  render(); sortSheet();
+}
+
+function groupSheet(key) {
+  const g = groupByPayee(S.txns.filter(t => t.needsReview)).find(x => x.key === key);
+  if (!g) return;
+  const opts = sortOptions(g.dir);
   openSheet(`<form id="group-form" data-key="${h(key)}">
     <div class="sheet-head"><h1 class="sheet-title">${h(g.merchant)}</h1><button type="button" class="icon-btn" data-act="close" aria-label="Close">${icon('x')}</button></div>
     <p class="muted">${g.items.length} payment${g.items.length > 1 ? 's' : ''} · ${fmt(g.total)}${g.payee ? ` · <span class="mono">${h(g.payee)}</span>` : ''}</p>
@@ -1555,6 +1831,13 @@ document.addEventListener('click', async (e) => {
       S.periodOffset = off; render(); break;
     }
     case 'limit': limitSheet(el.dataset.cat); break;
+    case 'cat': catSheet(el.dataset.id); break;
+    case 'sort-start': startSort(); break;
+    case 'sort-skip': { const k = document.querySelector('#sort-form')?.dataset.key; if (k) sortQ.skipped.add(k); sortQ.undo = null; sortSheet(); break; }
+    case 'sort-undo': await sortUndo(); break;
+    case 'sort-close': { const d = sortQ?.done || 0; sortQ = null; await closeSheet(); if (d) toast(`${d} shop${d > 1 ? 's' : ''} sorted`); break; }
+    case 'cat-payments': await closeSheet(); S.filter = 'cat:' + el.dataset.id; S.search = ''; S.showCount = 120; go('activity'); break;
+    case 'place': S.filter = 'all'; S.search = el.dataset.q; S.showCount = 120; go('activity'); break;
     case 'fill-limit': { const inp = sheet().querySelector('[name=limit]'); inp.value = el.dataset.v; inp.focus(); break; }
     case 'clear-limit': { const c = S.categories.find(x => x.id === sheet().querySelector('form').dataset.cat); c.limit = 0; await saveMeta(); await closeSheet(); render(); break; }
     case 'dismiss': S.dismissed[el.dataset.key] = Date.now(); await saveMeta(); render(); break;
@@ -1626,6 +1909,8 @@ document.addEventListener('change', async (e) => {
     if (t.type === 'radio' || t.tagName === 'SELECT') render();
     toast('Saved'); return;
   }
+  const sortForm = t.closest('#sort-form');
+  if (sortForm) { if (t.name === 'cat') await sortPick(sortForm); else if (t.name === 'owner') sortQ.owner = t.value; return; }
   const markForm = t.closest('#mark-form');
   if (markForm) { await applyMark(markForm, t.name); return; }
   const addForm = t.closest('#add-form');
@@ -1687,16 +1972,7 @@ document.addEventListener('submit', async (e) => {
     const v = fd.get('cat');
     const g = groupByPayee(S.txns.filter(t => t.needsReview)).find(x => x.key === f.dataset.key);
     if (!g || !v) return;
-    for (const t of g.items) { applyKind(t, v, g.dir); }
-    await db.put('txns', ...g.items);
-    if (fd.get('remember') && (g.payee || g.merchant)) {
-      const match = L.normalise(g.payee || g.merchant);
-      S.rules = S.rules.filter(r => r.match !== match);
-      S.rules.push({ match, category: v });
-      // Apply the new rule to other open lines too.
-      for (const t of S.txns.filter(t => t.needsReview && L.normalise([t.narration, t.merchant, t.payee].join(' ')).includes(match))) { applyKind(t, v, t.type === 'income' ? 'in' : 'out'); await db.put('txns', t); }
-      await saveMeta();
-    }
+    await fileGroup(g, v, { remember: !!fd.get('remember') });
     await closeSheet(); render(); toast(`${g.items.length} filed as ${ruleLabel(v)}`);
   } else if (f.id === 'rule-form') {
     const fd = new FormData(f);

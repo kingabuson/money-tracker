@@ -703,3 +703,60 @@ export function applyPatch(state, ops) {
   }
   return { put: [...put.values()], del: [...del], meta, applied, skipped };
 }
+
+// ---------- insights ----------
+// Running total of spend for each day of a period (index 0 = period start).
+export function cumulativeByDay(txns, period, basis) {
+  const n = daysBetween(period.start, period.end) + 1;
+  const daily = new Array(n).fill(0);
+  for (const t of txns) {
+    if (t.date < period.start || t.date > period.end) continue;
+    const v = spendAmount(t, basis);
+    if (v) daily[daysBetween(period.start, t.date)] += v;
+  }
+  let run = 0;
+  return daily.map(v => (run += v));
+}
+
+// Where spend was paid from. Jupiter, the Amazon Pay balance, the friend's card, then the rest.
+export const SOURCES = ['jupiter', 'amazon', 'friend', 'other'];
+export function spendBySource(txns, period, basis) {
+  const out = { jupiter: 0, amazon: 0, friend: 0, other: 0 };
+  for (const t of txns) {
+    if (t.date < period.start || t.date > period.end) continue;
+    const v = spendAmount(t, basis);
+    if (v) out[SOURCES.includes(t.account) ? t.account : 'other'] += v;
+  }
+  return out;
+}
+
+// Biggest places by spend: grouped by UPI handle when there is one, otherwise by shop name.
+export function topPlaces(txns, period, basis, count = 6) {
+  const map = new Map();
+  for (const t of txns) {
+    if (t.date < period.start || t.date > period.end) continue;
+    const v = spendAmount(t, basis);
+    if (!v) continue;
+    const key = normalise(t.payee) || merchantKey(t.merchant) || 'unknown';
+    const g = map.get(key) || { key, name: t.merchant || 'Unknown', total: 0, count: 0 };
+    g.total += v; g.count++;
+    map.set(key, g);
+  }
+  return [...map.values()].sort((a, b) => b.total - a.total).slice(0, count);
+}
+
+// One category's spend in each of the given periods (oldest first if they are passed that way).
+export function categoryTrend(txns, periods, basis, catId) {
+  return periods.map(p => categorySpend(txns, p, basis)[catId] || 0);
+}
+
+// Round axis ticks: 0 and up to `count` clean steps that cover max.
+export function niceTicks(max, count = 3) {
+  if (!(max > 0)) return [0];
+  const raw = max / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
+  const out = [];
+  for (let v = 0; v < max + step * 0.999; v += step) out.push(Math.round(v));
+  return out;
+}

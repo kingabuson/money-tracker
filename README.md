@@ -142,5 +142,6 @@ This app was built following Google’s Modern Web Guidance (Chrome team). Guide
 - **dark-mode**: colour tokens use `light-dark()` with `color-scheme: light dark`. Raised layers get lighter surfaces instead of shadows.
 - **form-factor-adaptation**: `viewport-fit=cover`, with safe-area insets on the tab bar and sheets, and `dvh` units.
 - **privacy**: no third-party requests, and data stays on the device.
+- **tooltip**: the Insights line chart shows its values in an inline readout that updates on touch, pointer and arrow keys, not a hover-only tooltip, because the figures are needed to act on. Every chart also has a table view.
 
 Type is Geist (SIL Open Font License), self-hosted.

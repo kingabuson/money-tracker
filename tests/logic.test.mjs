@@ -271,3 +271,21 @@ test('Amazon Pay and Pots follow a balance checked in their apps', () => {
   assert.equal(L.walletStatus(txns, { walletBalance: 10000, walletAsOf: 100 }).balance, 13000);
   assert.equal(L.potsStatus(txns, { potsOpening: 200000, potsAsOf: 100 }).balance, 204000);
 });
+
+test('insights: running total, sources, places, ticks', () => {
+  const p = { start: '2026-12-01', end: '2026-12-05' };
+  const txns = [
+    { type: 'expense', category: 'food', amount: 10000, date: '2026-12-01', account: 'jupiter', owner: 'me', merchant: 'Cafe', payee: 'cafe@upi' },
+    { type: 'expense', category: 'food', amount: 20000, date: '2026-12-03', account: 'amazon', owner: 'shared', merchant: 'Cafe', payee: 'cafe@upi' },
+    { type: 'expense', category: 'transfer', amount: 99900, date: '2026-12-03', account: 'jupiter', owner: 'me' },
+    { type: 'expense', category: 'bills', amount: 5000, date: '2026-12-09', account: 'jupiter', owner: 'me' },
+    { type: 'expense', category: 'travel', amount: 3000, date: '2026-12-04', account: 'cash', owner: 'me', merchant: 'Auto' },
+  ];
+  assert.deepEqual(L.cumulativeByDay(txns, p, 'mine'), [10000, 10000, 20000, 23000, 23000]);
+  assert.deepEqual(L.spendBySource(txns, p, 'mine'), { jupiter: 10000, amazon: 10000, friend: 0, other: 3000 });
+  const places = L.topPlaces(txns, p, 'mine');
+  assert.equal(places[0].name, 'Cafe'); assert.equal(places[0].total, 20000); assert.equal(places[0].count, 2);
+  assert.deepEqual(L.categoryTrend(txns, [p], 'mine', 'food'), [20000]);
+  assert.deepEqual(L.niceTicks(7600000, 4), [0, 2000000, 4000000, 6000000, 8000000]);
+  assert.deepEqual(L.niceTicks(0), [0]);
+});
