@@ -1,4 +1,4 @@
-# Money
+# Pocket
 
 A personal money tracker for iPhone. It runs as a web app you add to your home screen, works offline, and keeps every number on the phone. There’s no login, no bank connection and no server that stores your data.
 
@@ -22,7 +22,7 @@ A personal money tracker for iPhone. It runs as a web app you add to your home s
 
 1. Open the app’s link in **Safari**.
 2. Tap **Share**, then **Add to Home Screen**. Leave **Open as Web App** on and tap **Add**.
-3. From then on, always open **Money** from the home screen. Safari and the home-screen app keep separate copies of the data.
+3. From then on, always open **Pocket** from the home screen. Safari and the home-screen app keep separate copies of the data.
 
 After the first open, the app works with no connection.
 
@@ -38,7 +38,7 @@ Backup files contain your finances. Don’t post them anywhere public.
 
 ## Import the Jupiter statement
 
-In Jupiter, open **Statements**, pick a date range and download it as **Excel**. In Money, go to **Bank → Choose statement** and pick the file. It’s read on the phone and never uploaded. Choose how far back to add (this month, 3 months, 6 months or everything), then tap **Check & add**. Re-importing the same lines never adds them twice.
+In Jupiter, open **Statements**, pick a date range and download it as **Excel**. In Pocket, go to **Bank → Choose statement** and pick the file. It’s read on the phone and never uploaded. Choose how far back to add (this month, 3 months, 6 months or everything), then tap **Check & add**. Re-importing the same lines never adds them twice.
 
 ## Bank messages add themselves (message server)
 
@@ -63,7 +63,7 @@ What the server keeps, and for how long:
 4. **Automation tab → + → Message**. **Message Contains**: `debited`. Choose **Run Immediately** and turn off **Notify When Run**. Tap **Next**, then **New Blank Automation**, add **Run Shortcut → Send to Money**, and set its input to **Shortcut Input** (the message).
 5. Repeat step 4 with `credited`.
 
-Then open Money → **Settings → Bank messages**, paste the server address and the app key, and save. Send yourself ₹1 to check: open the app and it should appear.
+Then open Pocket → **Settings → Bank messages**, paste the server address and the app key, and save. Send yourself ₹1 to check: open the app and it should appear.
 
 Some iOS versions still ask before running a message automation. If yours does, tap **Run**; it remembers.
 

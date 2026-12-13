@@ -1,6 +1,6 @@
 {
-  "name": "Money",
-  "short_name": "Money",
+  "name": "Pocket",
+  "short_name": "Pocket",
   "description": "A private money tracker that lives on your phone.",
   "id": "./",
   "start_url": "./#home",

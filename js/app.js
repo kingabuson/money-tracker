@@ -728,7 +728,7 @@ function viewSettings() {
   const opening = s.houseOpening || 0;
   return `
   <header class="top"><button class="icon-btn" data-go="home" aria-label="Back">${icon('chev-l')}</button><div class="grow"><h1 class="display">Settings</h1></div></header>
-  ${!standalone ? `<section class="card pad install"><h2 class="card-h">${icon('download')}Install on your iPhone</h2><ol><li>Open this page in <b>Safari</b>.</li><li>Tap <b>Share</b>, then <b>Add to Home Screen</b>.</li><li>Keep <b>Open as Web App</b> on and tap <b>Add</b>.</li></ol><p class="muted">Then always open Money from the home screen. Safari keeps its own separate copy of the data.</p></section>` : ''}
+  ${!standalone ? `<section class="card pad install"><h2 class="card-h">${icon('download')}Install on your iPhone</h2><ol><li>Open this page in <b>Safari</b>.</li><li>Tap <b>Share</b>, then <b>Add to Home Screen</b>.</li><li>Keep <b>Open as Web App</b> on and tap <b>Add</b>.</li></ol><p class="muted">Then always open Pocket from the home screen. Safari keeps its own separate copy of the data.</p></section>` : ''}
   <form id="settings-form" class="stack">
     <section class="card pad">
       <h2 class="card-h">People</h2>
@@ -809,7 +809,7 @@ function viewSettings() {
     <h2 class="card-h">Danger zone</h2>
     <button class="btn danger wide" data-act="wipe">${icon('trash')}Erase all data on this phone</button>
   </section>
-  <p class="foot">Money · works offline · your data stays on this phone</p>`;
+  <p class="foot">Pocket · works offline · your data stays on this phone</p>`;
 }
 
 async function saveSettingsForm(form) {
@@ -1337,12 +1337,12 @@ function flushToasts() { while (pendingToasts.length) toast(...pendingToasts.shi
 // ---------- backup ----------
 async function exportBackup() {
   const data = await db.exportAll();
-  const name = `money-backup-${today()}.json`;
+  const name = `pocket-backup-${today()}.json`;
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const file = new File([blob], name, { type: 'application/json' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'Money backup' });
+      await navigator.share({ files: [file], title: 'Pocket backup' });
     } else {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = name; a.click();
@@ -1367,7 +1367,7 @@ async function restoreBackup(file) {
       if (keep.inboxUrl && keep.inboxKey && bs && !(bs.inboxUrl && bs.inboxKey)) data.meta.settings = { ...bs, ...keep };
       await db.importAll(data); await load(); render(); toast('Backup restored');
     });
-  } catch (e) { toast('That file isn’t a Money backup.', 'crit'); }
+  } catch (e) { toast('That file isn’t a Pocket backup.', 'crit'); }
 }
 
 async function requestPersist() {
