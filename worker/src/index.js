@@ -2,11 +2,14 @@
 //   POST /sms          Shortcut → stores one bank SMS          (Authorization: Bearer PHONE_KEY)
 //   GET  /inbox        app → lists waiting messages            (Authorization: Bearer APP_KEY)
 //   POST /inbox/ack    app → deletes the ones it has saved     (Authorization: Bearer APP_KEY)
+//   POST /patch        Mac → queues a correction for the app   (Authorization: Bearer ADMIN_KEY)
 // Messages that could hold a code (OTP etc.) or aren't money alerts are refused, and anything
 // not collected deletes itself after 3 days.
 import { isMoneySms } from '../../js/sms.js';
 
 const TTL = 3 * 86400;
+const PATCH_TTL = 30 * 86400; // corrections wait longer: the app may not be opened for a while
+const MAX_PATCH = 256 * 1024;
 
 function corsHeaders(req, env) {
   const origin = req.headers.get('Origin') || '';
@@ -57,18 +60,34 @@ export default {
 
     if (url.pathname === '/inbox' && req.method === 'GET') {
       if (!(await authorised(req, env.APP_KEY))) return json({ error: 'unauthorised' }, 401, cors);
-      const list = await env.INBOX.list({ prefix: 'm:' });
+      const [list, plist] = await Promise.all([env.INBOX.list({ prefix: 'm:' }), env.INBOX.list({ prefix: 'p:' })]);
       const items = (await Promise.all(list.keys.map(k => env.INBOX.get(k.name, 'json')))).filter(Boolean);
-      return json({ messages: items.sort((a, b) => a.at - b.at) }, 200, cors);
+      const patches = (await Promise.all(plist.keys.map(k => env.INBOX.get(k.name, 'json')))).filter(Boolean);
+      return json({ messages: items.sort((a, b) => a.at - b.at), patches: patches.sort((a, b) => a.id.localeCompare(b.id)) }, 200, cors);
     }
 
     if (url.pathname === '/inbox/ack' && req.method === 'POST') {
       if (!(await authorised(req, env.APP_KEY))) return json({ error: 'unauthorised' }, 401, cors);
-      let ids = [];
-      try { ids = (await req.json()).ids || []; } catch { /* empty */ }
-      ids = ids.filter(id => /^[0-9a-f]{24}$/.test(id)).slice(0, 500);
-      await Promise.all(ids.map(id => env.INBOX.delete('m:' + id)));
-      return json({ ok: true, deleted: ids.length }, 200, cors);
+      let body = {};
+      try { body = await req.json(); } catch { /* empty */ }
+      const clean = (list) => (Array.isArray(list) ? list : []).filter(id => /^[0-9a-f]{24}$/.test(id)).slice(0, 500);
+      const ids = clean(body.ids), pids = clean(body.patches);
+      await Promise.all([...ids.map(id => env.INBOX.delete('m:' + id)), ...pids.map(id => env.INBOX.delete('p:' + id))]);
+      return json({ ok: true, deleted: ids.length + pids.length }, 200, cors);
+    }
+
+    if (url.pathname === '/patch' && req.method === 'POST') {
+      if (!(await authorised(req, env.ADMIN_KEY))) return json({ error: 'unauthorised' }, 401);
+      const raw = await req.text();
+      if (raw.length > MAX_PATCH) return json({ error: 'too large' }, 413);
+      let body;
+      try { body = JSON.parse(raw); } catch { return json({ error: 'bad json' }, 400); }
+      if (!Array.isArray(body.ops) || !body.ops.length) return json({ error: 'no ops' }, 400);
+      // Time-ordered id: 12 hex digits of milliseconds + 12 random, so the app applies them in order.
+      const rnd = [...crypto.getRandomValues(new Uint8Array(6))].map(x => x.toString(16).padStart(2, '0')).join('');
+      const id = Date.now().toString(16).padStart(12, '0') + rnd;
+      await env.INBOX.put('p:' + id, JSON.stringify({ id, note: String(body.note || '').slice(0, 200), ops: body.ops, at: Date.now() }), { expirationTtl: PATCH_TTL });
+      return json({ ok: true, id, ops: body.ops.length }, 200);
     }
 
     return json({ error: 'not found' }, 404, cors);

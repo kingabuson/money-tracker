@@ -591,3 +591,73 @@ export function parseBankSms(text) {
 export function uid() {
   return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 }
+
+// ---------- corrections from the Mac (queued on the message server) ----------
+// A patch is a list of ops. Only these ops exist, and each is checked before it touches data:
+//   txn.put    { value: full entry }          add or replace one entry
+//   txn.set    { id, set: { field: value } }  change some fields of one entry, keep the rest
+//   txn.delete { id }
+//   settings.set { set: { key: value } }     known settings only; never the server address or key
+//   rule.put   { match, category }
+//   person.put { value: { id, name, opening?, note? } }
+//   category.set { id, set: { name?, limit? } }
+const TXN_TYPES = ['expense', 'income', 'topup', 'settle', 'iou'];
+const LOCKED_SETTINGS = ['inboxUrl', 'inboxKey', 'lastSync', 'lastBackup'];
+const LOCKED_TXN_FIELDS = ['id', 'createdAt'];
+const okId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 80;
+const plain = (o) => o && typeof o === 'object' && !Array.isArray(o);
+
+export function validTxn(t) {
+  return plain(t) && okId(t.id) && /^\d{4}-\d{2}-\d{2}$/.test(t.date || '') && Number.isInteger(t.amount) && t.amount >= 0 && TXN_TYPES.includes(t.type);
+}
+
+export function applyPatch(state, ops) {
+  const put = new Map(), del = new Set();
+  let meta = false, applied = 0, skipped = 0;
+  const findTxn = (id) => state.txns.findIndex(t => t.id === id);
+  for (const op of Array.isArray(ops) ? ops : []) {
+    if (!plain(op)) { skipped++; continue; }
+    if (op.op === 'txn.put' && validTxn(op.value)) {
+      const i = findTxn(op.value.id), t = { ...op.value };
+      if (i >= 0) { t.createdAt = state.txns[i].createdAt ?? t.createdAt; state.txns[i] = t; } else state.txns.push(t);
+      put.set(t.id, t); del.delete(t.id); applied++;
+    } else if (op.op === 'txn.set' && okId(op.id) && plain(op.set)) {
+      const i = findTxn(op.id);
+      if (i < 0) { skipped++; continue; }
+      const t = { ...state.txns[i] };
+      for (const [k, v] of Object.entries(op.set)) {
+        if (LOCKED_TXN_FIELDS.includes(k)) continue;
+        if (v === null) delete t[k]; else t[k] = v;
+      }
+      if (!validTxn(t)) { skipped++; continue; }
+      state.txns[i] = t; put.set(t.id, t); applied++;
+    } else if (op.op === 'txn.delete' && okId(op.id)) {
+      const i = findTxn(op.id);
+      if (i >= 0) state.txns.splice(i, 1);
+      put.delete(op.id); del.add(op.id); applied++;
+    } else if (op.op === 'settings.set' && plain(op.set)) {
+      for (const [k, v] of Object.entries(op.set)) {
+        if (LOCKED_SETTINGS.includes(k) || !(k in DEFAULT_SETTINGS) && k !== 'removedCats') continue;
+        state.settings[k] = v; meta = true;
+      }
+      applied++;
+    } else if (op.op === 'rule.put' && typeof op.match === 'string' && op.match.trim() && typeof op.category === 'string') {
+      const match = normalise(op.match);
+      const i = state.rules.findIndex(r => normalise(r.match) === match);
+      if (i >= 0) state.rules[i] = { match, category: op.category }; else state.rules.push({ match, category: op.category });
+      meta = true; applied++;
+    } else if (op.op === 'person.put' && plain(op.value) && okId(op.value.id) && typeof op.value.name === 'string') {
+      const v = { id: op.value.id, name: op.value.name, opening: Number.isInteger(op.value.opening) ? op.value.opening : 0, note: String(op.value.note || '') };
+      const i = state.people.findIndex(p => p.id === v.id);
+      if (i >= 0) state.people[i] = { ...state.people[i], ...v }; else state.people.push(v);
+      meta = true; applied++;
+    } else if (op.op === 'category.set' && okId(op.id) && plain(op.set)) {
+      const c = state.categories.find(x => x.id === op.id);
+      if (!c) { skipped++; continue; }
+      if (typeof op.set.name === 'string' && op.set.name.trim()) c.name = op.set.name.trim();
+      if (Number.isInteger(op.set.limit) && op.set.limit >= 0) c.limit = op.set.limit;
+      meta = true; applied++;
+    } else skipped++;
+  }
+  return { put: [...put.values()], del: [...del], meta, applied, skipped };
+}

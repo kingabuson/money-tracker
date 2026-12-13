@@ -208,3 +208,29 @@ test('short keywords only match at the start of a word', () => {
   assert.equal(L.categorise('UPIOUT/1/payzomato@hdfcbank/UPI', rules), 'food');
   assert.equal(L.categorise('UPIOUT/1/mybmtcdqr@ybl', rules), 'transport');
 });
+
+test('corrections apply only allowed changes', () => {
+  const state = {
+    txns: [{ id: 'a', date: '2026-12-01', amount: 500, type: 'expense', category: 'other', createdAt: 1 }],
+    settings: { ...L.DEFAULT_SETTINGS, inboxKey: 'secret' }, rules: [], people: [], categories: L.DEFAULT_CATEGORIES.map(c => ({ ...c })),
+  };
+  const r = L.applyPatch(state, [
+    { op: 'txn.set', id: 'a', set: { category: 'food', createdAt: 99, needsReview: null } },
+    { op: 'txn.put', value: { id: 'b', date: '2026-12-02', amount: 100, type: 'income', category: 'income' } },
+    { op: 'txn.put', value: { id: 'c', date: 'bad', amount: 1, type: 'expense' } },
+    { op: 'settings.set', set: { inboxKey: 'stolen', potsOpening: 5000 } },
+    { op: 'rule.put', match: 'Corner.Shop@', category: 'family' },
+    { op: 'category.set', id: 'family', set: { limit: 500000 } },
+    { op: 'evil' },
+  ]);
+  assert.equal(state.txns.find(t => t.id === 'a').category, 'food');
+  assert.equal(state.txns.find(t => t.id === 'a').createdAt, 1);
+  assert.equal(state.txns.length, 2);
+  assert.equal(state.settings.inboxKey, 'secret');
+  assert.equal(state.settings.potsOpening, 5000);
+  assert.equal(state.rules[0].match, 'corner.shop@');
+  assert.equal(state.categories.find(c => c.id === 'family').limit, 500000);
+  assert.equal(r.applied, 5); assert.equal(r.skipped, 2); assert.equal(r.put.length, 2);
+  L.applyPatch(state, [{ op: 'txn.delete', id: 'b' }]);
+  assert.equal(state.txns.length, 1);
+});

@@ -14,3 +14,4 @@ APP_ORIGINS = "https://kingabuson.github.io"
 # Secrets (set with `wrangler secret put`, never in this file):
 #   PHONE_KEY  the Shortcut sends messages with this
 #   APP_KEY    the app reads and clears the inbox with this
+#   ADMIN_KEY  the Mac queues corrections with this (tools/send-fix.mjs)

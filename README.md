@@ -81,6 +81,17 @@ npx wrangler deploy
 
 For local testing, put both keys in `worker/.dev.vars` (ignored by git) and run `npm run dev`.
 
+
+## Fixes from the Mac
+
+Corrections made on the Mac (filing an old payment, adding a card bill, changing a rule) reach the phone through the same message server, so there's no need to AirDrop a backup and restore it.
+
+1. Write the change as a small JSON file: `{ "note": "...", "ops": [ ... ] }`. The allowed ops are listed above `applyPatch` in `js/logic.js`. A fix can never change the server address or key.
+2. Run `node tools/send-fix.mjs fix.json`. It checks every op against the private copy first, refuses to send anything the phone would skip, queues it on the server and updates `private/starter-backup.json` to match.
+3. The next time Pocket opens it applies the fix, says “Updated from your Mac”, and the server deletes it. Fixes not picked up within 30 days delete themselves.
+
+The server key for this (`ADMIN_KEY`) lives only in `private/server-keys.txt` and in Cloudflare's secrets. The phone's app key can't send fixes.
+
 ## Paste SMS and quick-add links
 
 **Paste SMS** on Home reads a bank SMS from the clipboard and fills in the amount and merchant. For your own shortcuts you can also open `…/index.html?add&amount=250&merchant=Cafe`, which prefills the add sheet when opened in a browser.

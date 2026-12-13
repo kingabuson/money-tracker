@@ -661,7 +661,17 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
     const res = await fetch(base + '/inbox', { headers: auth, cache: 'no-store' });
     if (res.status === 401) throw new Error('The message server didn’t accept the app key. Check it in Settings.');
     if (!res.ok) throw new Error('Couldn’t reach the message server.');
-    const { messages = [] } = await res.json();
+    const { messages = [], patches = [] } = await res.json();
+    // Corrections sent from the Mac go first, so new messages see the latest rules.
+    const patched = [];
+    let fixes = 0;
+    for (const pt of patches) {
+      const r = L.applyPatch(S, pt.ops);
+      if (r.put.length) await db.put('txns', ...r.put);
+      if (r.del.length) await db.del('txns', ...r.del);
+      if (r.meta) await saveMeta();
+      fixes += r.applied; patched.push(pt.id);
+    }
     const added = [], linked = [], done = [];
     for (const m of messages) {
       done.push(m.id);
@@ -677,8 +687,9 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
     }
     const p = period(0), before = L.categorySpend(S.txns, p, S.settings.budgetBasis);
     if (added.length || linked.length) { await db.put('txns', ...added, ...linked); S.txns.push(...added); }
-    if (done.length) await fetch(base + '/inbox/ack', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: done }) });
+    if (done.length || patched.length) await fetch(base + '/inbox/ack', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: done, patches: patched }) });
     S.settings.lastSync = Date.now(); await saveMeta();
+    if (patched.length) { render(); toast(`Updated from your Mac: ${fixes} change${fixes === 1 ? '' : 's'}`); }
     if (added.length) {
       const review = added.filter(t => t.needsReview).length;
       render();
@@ -689,7 +700,7 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
         const a = L.budgetState(before[c.id] || 0, c.limit, S.settings.alertAt).level, b = L.budgetState(after[c.id] || 0, c.limit, S.settings.alertAt).level;
         if (rank[b] > rank[a]) toast(b === 'over' ? `${c.name} is over its limit by ${fmt((after[c.id] || 0) - c.limit)}` : `${c.name} is at ${Math.round(((after[c.id] || 0) / c.limit) * 100)}% of ${fmt(c.limit)}`, b === 'over' ? 'crit' : 'warn');
       }
-    } else if (!quiet) { render(); toast(connecting ? 'Connected. New bank SMS will add themselves.' : linked.length ? `Matched ${linked.length} you’d already added` : 'No new bank messages'); }
+    } else if (!quiet && !patched.length) { render(); toast(connecting ? 'Connected. New bank SMS will add themselves.' : linked.length ? `Matched ${linked.length} you’d already added` : 'No new bank messages'); }
   })();
   try { await syncing; } catch (e) { if (!quiet) toast(e instanceof TypeError ? 'Couldn’t reach the message server. Check the address and your internet.' : e.message || 'Sync failed', 'warn'); } finally { syncing = null; }
 }
