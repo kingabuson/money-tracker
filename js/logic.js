@@ -77,6 +77,7 @@ export const DEFAULT_SETTINGS = {
   friendBillDay: 21,
   friendDueDay: 8,
   alertAt: 80, // percent
+  walletOpening: 0, // paise already in the Amazon Pay balance
   lastPay: 'jupiter:gpay',
   lastBackup: null,
 };
@@ -197,7 +198,13 @@ export function spendAmount(t, basis = 'mine') {
 export function partnerBalance(txns) {
   let net = 0;
   for (const t of txns) {
-    if (t.type === 'expense') {
+    if (t.type === 'expense' && t.account === 'amazon') {
+      // Shared wallet: the money in it is half each, so only a spend that isn't 50/50 moves the balance.
+      net += t.amount * (shareOf(t, 'partner') - 0.5);
+    } else if (t.type === 'topup') {
+      if (t.from === 'me') net += t.amount / 2;          // I loaded the joint wallet: half was the partner's
+      else if (t.from === 'partner') net -= t.amount / 2;
+    } else if (t.type === 'expense') {
       if (t.paidBy === 'me') net += t.amount * shareOf(t, 'partner');
       else if (t.paidBy === 'partner') net -= t.amount * shareOf(t, 'me');
     } else if (t.type === 'settle' && t.settle === 'partner') {
@@ -222,10 +229,12 @@ export function friendStatus(txns, date, settings) {
   for (const t of txns) {
     if (t.type === 'expense' && t.account === 'friend') owed[t.paidBy === 'partner' ? 'partner' : 'me'] += t.amount;
     if (t.type === 'settle' && t.settle === 'friend') owed[t.from === 'partner' ? 'partner' : 'me'] -= t.amount;
+    if (t.type === 'topup' && t.from === 'friend') { const half = Math.round(t.amount / 2); owed.me += half; owed.partner += t.amount - half; }
   }
   const total = owed.me + owed.partner;
   const cycle = friendCycle(date, billDay);
-  const unbilled = txns.filter(t => t.type === 'expense' && t.account === 'friend' && t.date >= cycle.start && t.date <= date).reduce((a, t) => a + t.amount, 0);
+  const onCard = (t) => (t.type === 'expense' && t.account === 'friend') || (t.type === 'topup' && t.from === 'friend');
+  const unbilled = txns.filter(t => onCard(t) && t.date >= cycle.start && t.date <= date).reduce((a, t) => a + t.amount, 0);
   const lastBill = addDays(cycle.start, -1);
   const lb = parseISO(lastBill);
   const due = iso(new Date(lb.getFullYear(), lb.getMonth() + 1, dueDay));
@@ -235,6 +244,18 @@ export function friendStatus(txns, date, settings) {
     overdue: dueNow > 0 && date > due,
     nextBill: cycle.end,
   };
+}
+
+// Amazon Pay balance: a joint wallet topped up (often from the friend's card) and spent by both.
+export const TOPUP_FROM = ['friend', 'me', 'partner'];
+export function walletStatus(txns, settings = {}) {
+  let balance = settings.walletOpening || 0, toppedUp = 0, spent = 0;
+  for (const t of txns) {
+    if (t.type === 'topup') { balance += t.amount; toppedUp += t.amount; }
+    else if (t.type === 'expense' && t.account === 'amazon') { balance -= t.amount; spent += t.amount; }
+    else if (t.type === 'income' && t.account === 'amazon') balance += t.amount;
+  }
+  return { balance, toppedUp, spent };
 }
 
 // House bills (rent, utilities, shared groceries) are calculated by the housemate and paid later,
@@ -395,6 +416,7 @@ export function reconcile(lines, txns, { windowDays = 3 } = {}) {
     if (t.type === 'income') return 'in';
     if (t.type === 'settle') return t.from === 'me' ? 'out' : 'in';
     if (t.type === 'transfer') return t.dir || 'out';
+    if (t.type === 'topup') return 'out';
     if (t.type === 'iou') return t.kind === 'lent' || t.kind === 'repaid' ? 'out' : 'in';
     return null;
   };

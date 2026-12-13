@@ -158,3 +158,20 @@ test('bank SMS paste', () => {
   assert.equal(s.merchant, 'Swiggy');
   assert.equal(L.parseBankSms('INR 1,000.00 credited to A/c XX0000').dir, 'in');
 });
+
+test('shared Amazon Pay wallet: card top-ups split 50/50, joint spends move nothing', () => {
+  const txns = [
+    { type: 'topup', from: 'friend', account: 'friend', amount: 200000, date: '2026-12-01' },
+    exp({ account: 'amazon', paidBy: 'wallet', owner: 'shared', category: 'transport', amount: 30000, date: '2026-12-02' }),
+    exp({ account: 'amazon', paidBy: 'wallet', owner: 'me', category: 'food', amount: 10000, date: '2026-12-03' }),
+  ];
+  assert.equal(L.walletStatus(txns, { walletOpening: 5000 }).balance, 200000 + 5000 - 40000);
+  const f = L.friendStatus(txns, '2026-12-05', S);
+  assert.deepEqual(f.owed, { me: 100000, partner: 100000 });
+  assert.equal(f.unbilled, 200000); // 1 Dec falls in the 22 Nov–21 Dec cycle, so it’s on the next bill
+  // My solo spend from the joint wallet used half of the partner's money.
+  assert.equal(L.partnerBalance(txns), -5000);
+  assert.equal(L.spendAmount(txns[1]), 15000);
+  // Loading it from my own Jupiter: the partner owes me half.
+  assert.equal(L.partnerBalance([{ type: 'topup', from: 'me', account: 'jupiter', amount: 100000 }]), 50000);
+});

@@ -102,6 +102,11 @@ function txnRow(t) {
     amountCls = t.kind === 'got' || t.kind === 'borrowed' ? 'pos' : 'neutral'; sign = t.kind === 'got' || t.kind === 'borrowed' ? '+' : '';
     meta.push(t.kind === 'lent' || t.kind === 'borrowed' ? 'Loan' : 'Pay-back');
   }
+  else if (t.type === 'topup') {
+    amountCls = 'neutral'; sign = '';
+    title = 'Amazon Pay top-up';
+    meta.push(t.from === 'friend' ? `From ${n.friend}’s card · split 50/50` : t.from === 'partner' ? `${n.partner} loaded it` : 'You loaded it');
+  }
   else if (t.type === 'settle') {
     amountCls = 'neutral'; sign = '';
     title = t.settle === 'friend' ? `${t.from === 'partner' ? n.partner : 'You'} paid ${n.friend} back` : t.settle === 'house' ? `Paid ${n.house}` : (t.from === 'partner' ? `${n.partner} paid you` : `You paid ${n.partner}`);
@@ -113,16 +118,16 @@ function txnRow(t) {
   if (t.type === 'expense') {
     if (t.account === 'friend') meta.push(`${n.friend}'s card`);
     else if (t.account === 'house') meta.push(`${n.house}'s bill`);
-    else if (t.account === 'amazon') meta.push('Amazon Pay bal.');
+    else if (t.account === 'amazon') meta.push('Shared wallet');
     else if (t.method && L.METHODS[t.method]) meta.push(L.METHODS[t.method]);
     if (t.owner === 'shared') meta.push('Shared');
     if (t.owner === 'partner') meta.push(`For ${n.partner}`);
     if (t.owner === 'house') meta.push(`For the house`);
-    if (t.paidBy === 'partner') meta.push(`${n.partner} paid`);
+    if (t.paidBy === 'partner' && t.account !== 'amazon') meta.push(`${n.partner} paid`);
   }
   if (t.note) meta.push(t.note);
-  const ic = t.type === 'settle' || t.type === 'iou' ? 'settle' : c.icon;
-  const tone = t.type === 'income' ? 'pos' : t.type === 'settle' || t.type === 'iou' || t.category === 'transfer' ? 'neutral' : 'cat';
+  const ic = t.type === 'topup' ? 'transfer' : t.type === 'settle' || t.type === 'iou' ? 'settle' : c.icon;
+  const tone = t.type === 'income' ? 'pos' : t.type === 'settle' || t.type === 'iou' || t.type === 'topup' || t.category === 'transfer' ? 'neutral' : 'cat';
   return `<li><button class="row" data-act="edit" data-id="${h(t.id)}">
     <span class="tile ${tone}" style="--h:${hueFor(t.category)}">${icon(ic)}</span>
     <span class="row-main"><span class="row-title">${h(title)}</span><span class="row-meta">${h(meta.join(' · '))}</span></span>
@@ -163,6 +168,7 @@ function viewHome() {
   const daysLeft = Math.max(1, L.daysBetween(today(), p.end) + 1);
   const friend = L.friendStatus(S.txns, today(), S.settings);
   const house = L.houseStatus(S.txns, S.settings);
+  const wallet = L.walletStatus(S.txns, S.settings);
   const partner = L.partnerBalance(S.txns);
   const pb = L.peopleBalances(S.txns, S.people);
   const hour = new Date().getHours();
@@ -218,6 +224,11 @@ function viewHome() {
         <span class="bal-top">${icon('card')}<span>${h(n.friend)}’s card</span></span>
         <span class="bal-num">${fmt(friend.total)}</span>
         <span class="bal-sub">${friend.total <= 0 ? 'All paid back' : friend.dueNow > 0 ? `${fmt(friend.dueNow)} due ${shortDate(friend.dueDate)}` : `Bill on ${shortDate(friend.nextBill)}`}</span>
+      </button>
+      <button class="bal" data-act="wallet">
+        <span class="bal-top">${icon('transfer')}<span>Amazon Pay</span></span>
+        <span class="bal-num">${fmt(wallet.balance)}</span>
+        <span class="bal-sub">Shared wallet · tap to top up</span>
       </button>
       <button class="bal" data-act="house-detail">
         <span class="bal-top">${icon('rent')}<span>${h(n.house)}</span></span>
@@ -303,9 +314,9 @@ function filteredTxns() {
   const f = S.filter;
   return sortTxns(S.txns.filter(t => {
     if (f === 'jupiter' && t.account !== 'jupiter') return false;
-    if (f === 'friend' && !(t.account === 'friend' || (t.type === 'settle' && t.settle === 'friend'))) return false;
+    if (f === 'friend' && !(t.account === 'friend' || (t.type === 'settle' && t.settle === 'friend'))) return false; // card top-ups carry account 'friend'
     if (f === 'house' && !(t.account === 'house' || t.owner === 'house' || (t.type === 'settle' && t.settle === 'house'))) return false;
-    if (f === 'amazon' && !(t.account === 'amazon' || t.method === 'amazonupi')) return false;
+    if (f === 'amazon' && !(t.account === 'amazon' || t.type === 'topup' || t.method === 'amazonupi')) return false;
     if (f === 'shared' && !(t.owner === 'shared' || t.paidBy === 'partner' || (t.type === 'settle' && t.settle === 'partner'))) return false;
     if (f === 'review' && !t.needsReview) return false;
     if (f === 'income' && t.type !== 'income') return false;
@@ -686,6 +697,11 @@ function viewSettings() {
       </fieldset>
       <p class="muted">For anything from before you started using the app. Add each month’s bill with <b>+ → Paid with: House bill</b>.</p>
     </section>
+    <section class="card pad">
+      <h2 class="card-h">Amazon Pay (shared wallet)</h2>
+      <label class="field"><span>Balance when you started (₹)</span><input name="walletOpening" type="number" inputmode="decimal" step="0.01" value="${(s.walletOpening || 0) / 100 || ''}" placeholder="0"></label>
+      <p class="muted">Top-ups go in with <b>+ → Top up</b>. Spends paid with <b>Amazon bal.</b> come out of it and default to shared.</p>
+    </section>
   </form>
 
   <section class="card pad">
@@ -718,6 +734,7 @@ async function saveSettingsForm(form) {
   s.friendDueDay = Math.min(28, Math.max(1, Number(fd.get('friendDueDay')) || 8));
   const ho = L.toPaise(fd.get('houseOpening') || 0);
   s.houseOpening = fd.get('houseDir') === 'owed' ? -Math.abs(ho) : Math.abs(ho);
+  s.walletOpening = Math.max(0, L.toPaise(fd.get('walletOpening') || 0));
   await saveMeta();
 }
 
@@ -780,6 +797,8 @@ function draftFromTxn(t) {
     pay: payId, paidBy: t.paidBy || 'me', owner: t.owner || 'me', date: t.date, settle: t.settle || 'friend', from: t.from || 'me',
     incomeAccount: t.account === 'amazon' ? 'amazon' : t.account === 'cash' ? 'cash' : 'jupiter', orig: t,
     ...(t.type === 'iou' ? { type: 'settle', settle: 'people', person: t.person, kind: t.kind } : {}),
+    ...(t.type === 'topup' ? { from: t.from || 'friend' } : {}),
+    ...(t.account === 'amazon' ? { paidBy: 'me' } : {}),
   });
 }
 
@@ -800,13 +819,13 @@ function renderAdd(keepFocus) {
   const expenseCats = S.categories;
   const incomeCats = L.SYSTEM_CATEGORIES.filter(c => c.income || c.id === 'transfer');
   const cats = d.type === 'income' ? incomeCats : expenseCats;
-  const canSave = amt > 0 && (d.type === 'settle' ? (d.settle !== 'people' || d.person) : d.category);
-  const typeLabel = { expense: 'Spend', income: 'Income', settle: 'Settle up' };
+  const canSave = amt > 0 && (d.type === 'settle' ? (d.settle !== 'people' || d.person) : d.type === 'topup' || d.category);
+  const typeLabel = { expense: 'Spend', income: 'Income', topup: 'Top up', settle: 'Settle' };
   const html = `
   <form id="add-form" class="add" autocomplete="off">
     <div class="sheet-head">
       <fieldset class="seg compact" aria-label="Type">
-        ${['expense', 'income', 'settle'].map(k => `<label data-text="${typeLabel[k]}"><input type="radio" name="type" value="${k}" ${d.type === k ? 'checked' : ''}>${typeLabel[k]}</label>`).join('')}
+        ${['expense', 'income', 'topup', 'settle'].map(k => `<label data-text="${typeLabel[k]}"><input type="radio" name="type" value="${k}" ${d.type === k ? 'checked' : ''}>${typeLabel[k]}</label>`).join('')}
       </fieldset>
       <button type="button" class="icon-btn" data-act="close" aria-label="Close">${icon('x')}</button>
     </div>
@@ -814,13 +833,13 @@ function renderAdd(keepFocus) {
 
     <output class="amount ${amt ? '' : 'zero'}" aria-live="polite" aria-label="Amount">${amountDisplay()}</output>
 
-    ${d.type !== 'settle' ? `<div class="merchant-row">
+    ${d.type !== 'settle' && d.type !== 'topup' ? `<div class="merchant-row">
       <input class="merchant" name="merchant" value="${h(d.merchant)}" placeholder="${d.type === 'income' ? 'From (optional)' : 'Where? (optional)'}" aria-label="Merchant" enterkeyhint="done" autocapitalize="words">
       <button type="button" class="chip-btn" data-act="paste-sms" aria-label="Paste bank SMS">${icon('clipboard')}</button>
     </div>` : ''}
 
     <div class="add-mid">
-    ${d.type === 'settle' ? settleFields(n) : `
+    ${d.type === 'topup' ? topupFields(n) : d.type === 'settle' ? settleFields(n) : `
     <div class="hscroll cat-grid" role="radiogroup" aria-label="Category">
       ${cats.map(c => `<label class="cat-opt" style="--h:${hueFor(c.id)}"><input type="radio" name="category" value="${h(c.id)}" ${d.category === c.id ? 'checked' : ''}><span class="tile cat">${icon(c.icon)}</span><span class="cat-name">${h(c.name.replace(' & ', ' & '))}</span></label>`).join('')}
     </div>`}
@@ -830,14 +849,15 @@ function renderAdd(keepFocus) {
       ${payOpts.map(o => `<label class="pay-opt" data-text="${h(o.label)}"><input type="radio" name="pay" value="${o.id}" ${d.pay === o.id ? 'checked' : ''}><span class="pay-l">${h(o.label)}</span>${o.sub ? `<span class="pay-s">${h(o.sub)}</span>` : ''}</label>`).join('')}
     </div>
     <div class="who">
-      <fieldset class="seg compact"><legend>${d.pay === 'friend' ? 'Swiped by' : 'Paid by'}</legend>
+      ${d.pay === 'amazon' ? '' : `<fieldset class="seg compact"><legend>${d.pay === 'friend' ? 'Swiped by' : 'Paid by'}</legend>
         <label data-text="Me"><input type="radio" name="paidBy" value="me" ${d.paidBy === 'me' ? 'checked' : ''}>Me</label>
         <label data-text="${h(n.partner)}"><input type="radio" name="paidBy" value="partner" ${d.paidBy === 'partner' ? 'checked' : ''}>${h(n.partner)}</label>
-      </fieldset>
+      </fieldset>`}
       <fieldset class="seg compact"><legend>For</legend>
         ${ownerOpts.map(([k, l]) => `<label data-text="${h(l)}"><input type="radio" name="owner" value="${k}" ${d.owner === k ? 'checked' : ''}>${h(l)}</label>`).join('')}
       </fieldset>
-    </div>` : ''}
+    </div>
+    ${d.pay === 'amazon' ? `<p class="hint">From the shared Amazon Pay balance (${fmt(L.walletStatus(S.txns, S.settings).balance)} left). The wallet is half each, so only a spend for one of you changes who owes whom.</p>` : ''}` : ''}
     ${d.type === 'income' ? `<fieldset class="seg compact"><legend>Into</legend>
       ${[['jupiter', 'Jupiter'], ['amazon', 'Amazon Pay bal.'], ['cash', 'Cash']].map(([k, l]) => `<label data-text="${l}"><input type="radio" name="incomeAccount" value="${k}" ${d.incomeAccount === k ? 'checked' : ''}>${l}</label>`).join('')}
     </fieldset>` : ''}
@@ -855,7 +875,7 @@ function renderAdd(keepFocus) {
     </div>
     <div class="sheet-actions">
       ${d.id ? `<button type="button" class="btn ghost danger-text" data-act="delete" data-id="${h(d.id)}">${icon('trash')}<span class="sr">Delete</span></button>` : ''}
-      <button type="submit" class="btn primary wide" ${canSave ? '' : 'disabled'}>${canSave ? `Save ${fmt(amt)}` : d.type === 'settle' || d.category ? 'Enter an amount' : 'Pick a category'}</button>
+      <button type="submit" class="btn primary wide" ${canSave ? '' : 'disabled'}>${canSave ? `Save ${fmt(amt)}` : d.type === 'settle' || d.type === 'topup' || d.category ? 'Enter an amount' : 'Pick a category'}</button>
     </div>
   </form>`;
   const focusName = keepFocus && document.activeElement?.name;
@@ -866,8 +886,10 @@ function renderAdd(keepFocus) {
     const el = sheet().querySelector(`[name="${focusName}"]`);
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   }
-  const sel = sheet().querySelector('.cat-grid input:checked');
-  if (sel) sel.closest('label').scrollIntoView({ block: 'nearest', inline: 'center' });
+  for (const sel of sheet().querySelectorAll('.cat-grid input:checked, .pay-row input:checked')) {
+    const row = sel.closest('.hscroll'), lab = sel.closest('label');
+    row.scrollLeft = lab.offsetLeft - (row.clientWidth - lab.offsetWidth) / 2; // centre it without scrolling the sheet
+  }
   afterRender();
 }
 
@@ -902,6 +924,15 @@ function settleFields(n) {
     ${who}
     <p class="hint">${owedLine}${suggest > 0 ? ` · <button type="button" class="link" data-act="fill" data-v="${suggest}">Use ${fmt(suggest)}</button>` : ''}</p>`;
 }
+function topupFields(n) {
+  const d = draft;
+  const w = L.walletStatus(S.txns, S.settings);
+  const from = [['friend', `${n.friend}’s card`], ['me', 'My Jupiter'], ['partner', n.partner]];
+  return `<p class="hint center">Money into the shared Amazon Pay balance (${fmt(w.balance)} now).</p>
+    <fieldset class="seg compact"><legend>From</legend>${from.map(([k, l]) => `<label data-text="${h(l)}"><input type="radio" name="from" value="${k}" ${d.from === k ? 'checked' : ''}>${h(l)}</label>`).join('')}</fieldset>
+    <p class="hint">${d.from === 'friend' ? `Adds to what you both owe ${h(n.friend)}, half each.` : d.from === 'me' ? `You loaded the joint wallet, so ${h(n.partner)} owes you half.` : `${h(n.partner)} loaded it, so you owe half.`}</p>`;
+}
+
 function await_friend() { return L.friendStatus(S.txns, today(), S.settings); }
 
 function amountDisplay() {
@@ -931,9 +962,10 @@ function updateSaveBtn() {
   const btn = sheet().querySelector('.sheet-actions [type=submit]');
   if (!btn) return;
   const amt = amountPaise();
-  const ok = amt > 0 && (draft.type === 'settle' || draft.category);
+  const noCat = draft.type === 'settle' || draft.type === 'topup';
+  const ok = amt > 0 && (noCat || draft.category);
   btn.disabled = !ok;
-  btn.textContent = ok ? `Save ${fmt(amt)}` : draft.type === 'settle' || draft.category ? 'Enter an amount' : 'Pick a category';
+  btn.textContent = ok ? `Save ${fmt(amt)}` : noCat || draft.category ? 'Enter an amount' : 'Pick a category';
 }
 
 function syncDraftFromForm(form) {
@@ -956,11 +988,16 @@ async function saveDraft() {
     const pay = L.PAY_OPTIONS.find(o => o.id === d.pay) || L.PAY_OPTIONS[0];
     Object.assign(t, { type: 'expense', category: d.category, merchant: d.merchant.trim(), account: pay.account, method: pay.method, paidBy: d.paidBy, owner: d.owner });
     if (pay.account === 'house' && t.owner === 'house') t.owner = 'shared';
-    if (d.paidBy === 'partner' && ['jupiter', 'amazon', 'cash'].includes(pay.account)) { t.account = 'partner'; t.method = null; }
+    if (pay.account === 'amazon') t.paidBy = 'wallet';
+    else if (d.paidBy === 'partner' && ['jupiter', 'cash'].includes(pay.account)) { t.account = 'partner'; t.method = null; }
     delete t.settle; delete t.from; delete t.person; delete t.kind;
     S.settings.lastPay = d.pay; S.settings.lastOwner = d.owner === 'house' ? S.settings.lastOwner : d.owner;
     // Learn: a re-categorised bank entry teaches a rule for its payee.
     if (old.source === 'bank' && old.category !== d.category && (old.payee || old.merchant)) offerRule = { match: old.payee || old.merchant, category: d.category };
+  } else if (d.type === 'topup') {
+    const from = L.TOPUP_FROM.includes(d.from) ? d.from : 'friend';
+    Object.assign(t, { type: 'topup', from, account: from === 'friend' ? 'friend' : from === 'me' ? 'jupiter' : 'partner', method: from === 'me' ? 'upi' : null, category: null, merchant: 'Amazon Pay', owner: null, paidBy: null });
+    delete t.settle; delete t.person; delete t.kind;
   } else if (d.type === 'income') {
     Object.assign(t, { type: 'income', category: d.category, merchant: d.merchant.trim(), account: d.incomeAccount, method: null, paidBy: 'me', owner: 'me' });
     delete t.settle; delete t.from; delete t.person; delete t.kind;
@@ -1023,7 +1060,7 @@ async function pasteSms() {
 function friendDetail() {
   const n = names();
   const f = L.friendStatus(S.txns, today(), S.settings);
-  const recent = sortTxns(S.txns.filter(t => (t.type === 'expense' && t.account === 'friend') || (t.type === 'settle' && t.settle === 'friend'))).slice(0, 8);
+  const recent = sortTxns(S.txns.filter(t => (t.type === 'expense' && t.account === 'friend') || (t.type === 'topup' && t.from === 'friend') || (t.type === 'settle' && t.settle === 'friend'))).slice(0, 8);
   openSheet(`<div class="sheet-head"><h1 class="sheet-title">${h(n.friend)}’s card</h1><button class="icon-btn" data-act="close" aria-label="Close">${icon('x')}</button></div>
     <p class="big-num">${money(f.total)}</p><p class="muted center">owed in total</p>
     <dl class="kpis light">
@@ -1053,7 +1090,7 @@ function houseDetail() {
 function partnerDetail() {
   const n = names();
   const bal = L.partnerBalance(S.txns);
-  const items = sortTxns(S.txns.filter(t => (t.type === 'expense' && (t.owner === 'shared' || t.owner === 'partner' || t.paidBy === 'partner')) || (t.type === 'settle' && t.settle === 'partner'))).slice(0, 12);
+  const items = sortTxns(S.txns.filter(t => (t.type === 'expense' && (t.owner === 'shared' || t.owner === 'partner' || t.paidBy === 'partner')) || (t.type === 'topup' && t.from !== 'friend') || (t.type === 'settle' && t.settle === 'partner'))).slice(0, 12);
   openSheet(`<div class="sheet-head"><h1 class="sheet-title">${h(n.partner)}</h1><button class="icon-btn" data-act="close" aria-label="Close">${icon('x')}</button></div>
     <p class="big-num ${bal > 0 ? 'pos' : ''}">${money(Math.abs(bal))}</p><p class="muted center">${bal > 0 ? `${h(n.partner)} owes you` : bal < 0 ? `you owe ${h(n.partner)}` : 'all square'}</p>
     <p class="hint">Shared spends split 50/50. Spends marked “For ${h(n.partner)}” count fully to ${h(n.partner)}. ${h(n.friend)}’s card is tracked separately.</p>
@@ -1300,6 +1337,7 @@ document.addEventListener('click', async (e) => {
     case 'rule': ruleSheet(el.dataset.i != null && el.dataset.i !== '' ? Number(el.dataset.i) : null); break;
     case 'rule-del': S.rules.splice(Number(el.dataset.i), 1); await saveMeta(); await closeSheet(); render(); toast('Rule deleted'); break;
     case 'stage-cancel': S.bankStage = null; render(); break;
+    case 'wallet': openAdd({ type: 'topup', from: 'friend' }); break;
     case 'review-rest': {
       const rest = S.txns.filter(t => t.needsReview);
       confirmSheet('Keep the rest as they are?', `${rest.length} lines keep their best-guess category (most go to Other). You can still change any of them in Activity.`, 'Keep them', async () => {
@@ -1336,7 +1374,11 @@ document.addEventListener('change', async (e) => {
     if (draft.type !== prevType) {
       draft.category = draft.type === 'income' ? 'salary' : null;
       if (draft.type === 'settle' && !draft.settle) draft.settle = 'friend';
+      if (draft.type === 'topup') draft.from = 'friend';
+      if (draft.type === 'settle') draft.from = draft.settle === 'partner' ? 'partner' : 'me';
     }
+    if (t.name === 'owner') draft.ownerTouched = true;
+    if (draft.pay === 'amazon' && prevPay !== 'amazon' && !draft.ownerTouched) draft.owner = 'shared'; // the wallet is joint
     if (draft.pay === 'house' && prevPay !== 'house') { draft.category = draft.category || 'rent'; if (draft.owner === 'house') draft.owner = 'shared'; }
     if (draft.settle !== prevSettle) draft.from = draft.settle === 'partner' ? 'partner' : 'me';
     const structural = ['type', 'pay', 'owner', 'settle', 'from', 'person', 'kind'].includes(t.name);
