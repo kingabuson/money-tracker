@@ -331,7 +331,10 @@ button.row:active { background: var(--surface-2); }
 
 /* settings ------------------------------------------------------------------ */
 .stack { display: flex; flex-direction: column; gap: 22px; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; margin-block: 10px; }
+.grid2 > .field { margin-block: 0; } /* grid gaps don't collapse with margins: keep one gap */
+/* A note under a field ends that group: give the next field a little more air. */
+.card .muted + .field, .card .muted + .seg-field, .card .muted + .grid2 { margin-block-start: 18px; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); margin-block: 10px; }
 .field input, .field select, .inline-add input {
   min-block-size: 48px; padding: 0 14px; border-radius: 14px; border: 0; background: var(--surface-2); color: var(--ink); font-size: 16px; outline: none; inline-size: 100%;
@@ -347,6 +350,10 @@ button.row:active { background: var(--surface-2); }
 .foot { text-align: center; font-size: 12.5px; color: var(--ink-3); padding-block: 4px 10px; }
 
 /* segmented control (native radios) ----------------------------------------- */
+/* Labelled toggle: the label sits above the box, aligned with every other field label. */
+.seg-field { border: 0; margin: 10px 0; padding: 0; min-inline-size: 0; }
+.seg-field > legend { float: left; inline-size: 100%; padding: 0; margin-block-end: 6px; font-size: 13px; color: var(--ink-2); }
+.seg-field > .seg { clear: both; margin: 0; }
 .seg { border: 0; margin: 10px 0; padding: 4px; border-radius: 16px; background: var(--surface-2); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; position: relative; min-inline-size: 0; }
 .seg legend { float: left; inline-size: 100%; font-size: 13px; color: var(--ink-2); padding: 0 6px 6px; grid-column: 1 / -1; }
 .seg:has(legend) { display: flex; flex-wrap: wrap; }

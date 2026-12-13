@@ -742,15 +742,15 @@ function viewSettings() {
     </section>
     <section class="card pad">
       <h2 class="card-h">Month & budgets</h2>
-      <fieldset class="seg"><legend>A month runs</legend>
+      <fieldset class="seg-field"><legend>A month runs</legend><div class="seg">
         <label data-text="From salary day"><input type="radio" name="monthMode" value="salary" ${s.monthMode === 'salary' ? 'checked' : ''}>From salary day</label>
         <label data-text="1st to 1st"><input type="radio" name="monthMode" value="calendar" ${s.monthMode === 'calendar' ? 'checked' : ''}>1st to 1st</label>
-      </fieldset>
+      </div></fieldset>
       <p class="muted">Salary day = second-last working day of the month, or the day it actually lands.</p>
-      <fieldset class="seg"><legend>Budgets count</legend>
+      <fieldset class="seg-field"><legend>Budgets count</legend><div class="seg">
         <label data-text="My share"><input type="radio" name="budgetBasis" value="mine" ${s.budgetBasis === 'mine' ? 'checked' : ''}>My share</label>
         <label data-text="Everything"><input type="radio" name="budgetBasis" value="all" ${s.budgetBasis === 'all' ? 'checked' : ''}>Everything</label>
-      </fieldset>
+      </div></fieldset>
       <label class="field inline"><span>Warn me at</span><select name="alertAt">${[70, 75, 80, 85, 90].map(v => `<option value="${v}" ${s.alertAt == v ? 'selected' : ''}>${v}% of a limit</option>`).join('')}</select></label>
     </section>
     <section class="card pad">
@@ -763,11 +763,11 @@ function viewSettings() {
     <section class="card pad">
       <h2 class="card-h">${h(n.house)} (rent & house)</h2>
       <label class="field"><span>Starting balance (₹)</span><input name="houseOpening" type="number" inputmode="decimal" step="0.01" value="${Math.abs(opening) / 100 || ''}" placeholder="0"></label>
-      <fieldset class="seg"><legend>That amount is</legend>
+      <fieldset class="seg-field"><legend>That amount is</legend><div class="seg">
         <label data-text="I owe ${h(n.house)}"><input type="radio" name="houseDir" value="owe" ${opening >= 0 ? 'checked' : ''}>I owe ${h(n.house)}</label>
         <label data-text="${h(n.house)} owes me"><input type="radio" name="houseDir" value="owed" ${opening < 0 ? 'checked' : ''}>${h(n.house)} owes me</label>
-      </fieldset>
-      <p class="muted">For anything from before you started using the app. Add each month’s bill with <b>+ → Paid with: House bill</b>.</p>
+      </div></fieldset>
+      <p class="muted">Only for what was owed before you started using the app. Log each month’s bill with <b>+</b>, then choose <b>House bill</b> under Paid with.</p>
     </section>
     <section class="card pad">
       <h2 class="card-h">Amazon Pay (shared wallet)</h2>
@@ -1211,10 +1211,10 @@ function personForm(id) {
     <div class="sheet-head"><h1 class="sheet-title">${id ? 'Edit person' : 'Add person'}</h1><button type="button" class="icon-btn" data-act="close" aria-label="Close">${icon('x')}</button></div>
     <label class="field"><span>Name</span><input name="name" value="${h(pp.name)}" required autocomplete="off" autofocus></label>
     <label class="field"><span>Balance right now (₹)</span><input name="opening" type="number" inputmode="decimal" step="0.01" min="0" value="${pp.opening ? Math.abs(pp.opening) / 100 : ''}" placeholder="0"></label>
-    <fieldset class="seg"><legend>That amount</legend>
+    <fieldset class="seg-field"><legend>That amount</legend><div class="seg">
       <label data-text="They owe me"><input type="radio" name="dir" value="owed" ${pp.opening >= 0 ? 'checked' : ''}>They owe me</label>
       <label data-text="I owe them"><input type="radio" name="dir" value="owe" ${pp.opening < 0 ? 'checked' : ''}>I owe them</label>
-    </fieldset>
+    </div></fieldset>
     <label class="field"><span>Note (optional)</span><input name="note" value="${h(pp.note || '')}" placeholder="e.g. iPhone + MacBook loan"></label>
     <div class="sheet-actions">${id ? `<button type="button" class="btn ghost danger-text" data-act="person-del" data-id="${h(id)}">Remove</button>` : ''}<button class="btn primary wide">Save</button></div>
   </form>`, { label: id ? 'Edit person' : 'Add person' });
@@ -1230,10 +1230,10 @@ function goalSheet(id) {
     <div class="meter goal" aria-hidden="true"><span style="width:${pr.ratio * 100}%"></span></div>
     ${g.note ? `<p class="hint">${h(g.note)}</p>` : ''}
     <label class="field big"><span>Put aside (₹)</span><input name="amount" type="number" inputmode="decimal" step="1" placeholder="${pr.left ? Math.round(pr.left / 100) : ''}" autofocus></label>
-    <fieldset class="seg compact"><legend>Move</legend>
+    <fieldset class="seg-field"><legend>Move</legend><div class="seg compact">
       <label data-text="Add"><input type="radio" name="dir" value="in" checked>Add</label>
       <label data-text="Take out"><input type="radio" name="dir" value="out">Take out</label>
-    </fieldset>
+    </div></fieldset>
     ${(g.moves || []).length ? `<ul class="plain">${[...g.moves].reverse().slice(0, 8).map(m => `<li><span>${shortDate(m.date)}${m.note ? ' · ' + h(m.note) : ''}</span><b>${m.amount < 0 ? '−' : '+'}${fmt(Math.abs(m.amount))}</b></li>`).join('')}</ul>` : ''}
     <div class="sheet-actions"><button type="button" class="btn ghost" data-act="goal-edit" data-id="${h(id)}">${icon('edit')}<span class="sr">Edit goal</span></button><button class="btn primary wide">Save</button></div>
   </form>`, { label: g.name });
