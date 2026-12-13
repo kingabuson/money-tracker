@@ -774,7 +774,7 @@ function viewSettings() {
       <label class="field"><span>Message server</span><input name="inboxUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" value="${h(s.inboxUrl || '')}" placeholder="https://money-inbox….workers.dev"></label>
       <label class="field"><span>App key</span><input name="inboxKey" type="password" autocomplete="off" spellcheck="false" value="${h(s.inboxKey || '')}" placeholder="Paste the app key"></label>
       <p class="muted">${s.inboxUrl && s.inboxKey ? `Checked ${s.lastSync ? new Date(s.lastSync).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'not yet'}. New bank SMS are added each time you open the app.` : 'Paste both and it connects by itself, no Save button needed. After that, bank SMS add themselves each time you open the app.'}</p>
-      ${s.inboxUrl && s.inboxKey ? '<button type="button" class="btn ghost" data-act="sync-now">Check now</button>' : ''}
+      ${s.inboxUrl && s.inboxKey ? '<button type="button" class="btn ghost sync-now" data-act="sync-now">Check now</button>' : ''}
     </section>
     <section class="card pad">
       <h2 class="card-h">Jupiter Pots</h2>
@@ -1356,6 +1356,10 @@ async function restoreBackup(file) {
   try {
     const data = JSON.parse(await file.text());
     confirmSheet('Restore this backup?', `It has ${data.txns?.length ?? 0} entries from ${data.exportedAt ? L.dayLabel(data.exportedAt.slice(0, 10)) : 'an unknown date'}. Everything on this phone now will be replaced.`, 'Replace and restore', async () => {
+      // Keep this phone's message-server connection if the backup doesn't carry one.
+      const keep = { inboxUrl: S.settings.inboxUrl, inboxKey: S.settings.inboxKey };
+      const bs = data.meta?.settings;
+      if (keep.inboxUrl && keep.inboxKey && bs && !(bs.inboxUrl && bs.inboxKey)) data.meta.settings = { ...bs, ...keep };
       await db.importAll(data); await load(); render(); toast('Backup restored');
     });
   } catch (e) { toast('That file isn’t a Money backup.', 'crit'); }

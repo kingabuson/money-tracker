@@ -526,3 +526,4 @@ details[open] > summary::before { rotate: 45deg; }
 .sub-btns { flex-basis: 100%; display: flex; justify-content: flex-end; gap: 8px; padding-inline-start: 54px; }
 .sub-btns .btn { flex: 1; }
 .amt .per { font-size: 0.8em; font-weight: 450; color: var(--ink-3); margin-inline-start: 1px; }
+.sync-now { margin-block-start: 12px; }
