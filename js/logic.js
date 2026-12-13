@@ -355,6 +355,16 @@ export function periodTotals(txns, period, basis) {
 // ---------- categorisation ----------
 export function normalise(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
 
+// Short keywords (3 letters or fewer) must start a word, so 'ola' matches 'olacabs' but not
+// a name like 'manjolakumar'. Longer ones can sit inside a handle ('payzomato', 'mybmtcqr').
+function startsWord(hay, m) {
+  if (m.length > 3) return hay.includes(m);
+  for (let i = hay.indexOf(m); i !== -1; i = hay.indexOf(m, i + 1)) {
+    if (i === 0 || !/[a-z0-9]/.test(hay[i - 1]) || !/[a-z0-9]/.test(m[0])) return true;
+  }
+  return false;
+}
+
 export function categorise(text, rules) {
   const hay = normalise(text);
   if (!hay) return null;
@@ -362,7 +372,7 @@ export function categorise(text, rules) {
   let best = null;
   for (const r of rules) {
     const m = normalise(r.match);
-    if (m && hay.includes(m) && (!best || m.length > best.match.length)) best = { ...r, match: m };
+    if (m && startsWord(hay, m) && (!best || m.length > best.match.length)) best = { ...r, match: m };
   }
   return best ? best.category : null;
 }

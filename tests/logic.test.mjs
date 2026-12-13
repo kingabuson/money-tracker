@@ -197,3 +197,13 @@ test('Jupiter Pots: typed balance plus later moves, older moves ignored', () => 
   ];
   assert.equal(L.potsStatus(txns, settings).balance, 350000);
 });
+
+test('short keywords only match at the start of a word', () => {
+  const rules = L.DEFAULT_RULES;
+  assert.equal(L.categorise('UPIOUT/1/manjolakumar@okicici/0000', rules), null);
+  assert.equal(L.categorise('UPIOUT/1/olacabs@ybl', rules), 'transport');
+  assert.equal(L.categorise('UPIOUT/1/swiggy1online.gpay@okpay', rules), 'food');
+  assert.equal(L.categorise('POS NETFLIX.COM', rules), 'subscriptions');
+  assert.equal(L.categorise('UPIOUT/1/payzomato@hdfcbank/UPI', rules), 'food');
+  assert.equal(L.categorise('UPIOUT/1/mybmtcdqr@ybl', rules), 'transport');
+});
