@@ -546,6 +546,11 @@ button.row:active { background: var(--surface-2); }
 @media (prefers-color-scheme: dark) { .sheet-actions { background: linear-gradient(transparent, oklch(0.225 0.01 265) 30%); } }
 .big-num { font-size: 44px; font-weight: 600; letter-spacing: -0.04em; text-align: center; font-variant-numeric: tabular-nums; margin-block-start: 6px; }
 .plain li { display: flex; justify-content: space-between; gap: 12px; padding-block: 8px; border-bottom: 1px solid var(--hairline); font-size: 14px; font-variant-numeric: tabular-nums; }
+.breakdown b { flex-shrink: 0; font-weight: 500; }
+.breakdown .bd-group { padding-block: 14px 4px; font-size: 12px; font-weight: 600; color: var(--ink-3); border-bottom: 0; }
+.breakdown .bd-n { color: var(--ink-3); white-space: nowrap; }
+.breakdown .bd-total { border-bottom: 0; padding-block-start: 10px; font-weight: 600; }
+.breakdown .bd-total b { font-weight: 700; }
 .confirm p { color: var(--ink-2); margin-block: 8px; }
 
 /* add form ------------------------------------------------------------------ */

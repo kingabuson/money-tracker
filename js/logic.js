@@ -72,6 +72,7 @@ export const DEFAULT_SETTINGS = {
   friend: 'Friend',
   house: 'Housemate',
   houseOpening: 0, // paise; positive = I owe the housemate
+  houseOpeningParts: [], // what the starting balance is made of: [{ label, amount }], amount > 0 = they owe me
   monthMode: 'salary', // 'salary' (second-last working day) or 'calendar'
   budgetBasis: 'mine', // 'mine' = my share of spends, 'all' = everything we spend
   friendBillDay: 21,
@@ -350,6 +351,51 @@ export function peopleBalances(txns, people = [], settings = {}) {
     out[t.person] += (IOU_SIGN[t.kind] || 0) * t.amount;
   }
   return out;
+}
+
+// What a balance is made of, for the housemate and person sheets. Every amount points toward
+// "they owe me": positive raises what they owe, negative lowers it.
+// The starting balance is split into the parts typed in for it; whatever the parts don't cover
+// (say the starting balance was changed in Settings later) shows as one more line.
+export function startParts(parts, opening) {
+  const list = (Array.isArray(parts) ? parts : [])
+    .filter(p => plain(p) && typeof p.label === 'string' && p.label.trim() && Number.isInteger(p.amount) && p.amount)
+    .map(p => ({ label: p.label.trim(), amount: p.amount }));
+  const rest = opening - list.reduce((a, p) => a + p.amount, 0);
+  return rest ? [...list, { label: null, amount: rest }] : list;
+}
+
+const groupLines = (rows) => {
+  const m = new Map();
+  for (const r of rows) {
+    const g = m.get(r.key) || { key: r.key, cat: r.cat, amount: 0, n: 0 };
+    g.amount += r.amount; g.n++; m.set(r.key, g);
+  }
+  return [...m.values()].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+};
+
+export function houseBreakdown(txns, settings = {}) {
+  txns = txns.filter(t => inBalances(t, settings));
+  const start = startParts(settings.houseOpeningParts, -(settings.houseOpening || 0));
+  const rows = [];
+  for (const t of txns) {
+    if (t.type === 'expense' && t.owner === 'house') rows.push({ key: 'covered:' + (t.category || 'other'), cat: t.category || 'other', amount: t.amount });
+    else if (t.type === 'expense' && t.account === 'house') rows.push({ key: 'bill', amount: -t.amount });
+    else if (t.type === 'settle' && t.settle === 'house') rows.push({ key: 'paid', amount: t.amount });
+  }
+  const lines = groupLines(rows);
+  const total = [...start, ...lines].reduce((a, l) => a + l.amount, 0);
+  return { start, lines, total };
+}
+
+export function personBreakdown(txns, p, settings = {}) {
+  txns = txns.filter(t => inBalances(t, settings));
+  const start = startParts(p.openingParts, p.opening || 0);
+  const rows = txns.filter(t => t.type === 'iou' && t.person === p.id && IOU_SIGN[t.kind])
+    .map(t => ({ key: t.kind, amount: IOU_SIGN[t.kind] * t.amount }));
+  const lines = groupLines(rows);
+  const total = [...start, ...lines].reduce((a, l) => a + l.amount, 0);
+  return { start, lines, total };
 }
 
 export function goalProgress(goal) {
@@ -670,7 +716,7 @@ export function dailyGuess(t, days) {
 //   txn.delete { id }
 //   settings.set { set: { key: value } }     known settings only; never the server address or key
 //   rule.put   { match, category, owner? }  owner: me | shared | partner | house
-//   person.put { value: { id, name, opening?, note? } }
+//   person.put { value: { id, name, opening?, note?, openingParts? } }
 //   category.set { id, set: { name?, limit? } }
 const TXN_TYPES = ['expense', 'income', 'topup', 'settle', 'iou'];
 const LOCKED_SETTINGS = ['inboxUrl', 'inboxKey', 'lastSync', 'lastBackup'];
@@ -721,6 +767,7 @@ export function applyPatch(state, ops) {
       meta = true; applied++;
     } else if (op.op === 'person.put' && plain(op.value) && okId(op.value.id) && typeof op.value.name === 'string') {
       const v = { id: op.value.id, name: op.value.name, opening: Number.isInteger(op.value.opening) ? op.value.opening : 0, note: String(op.value.note || '') };
+      if (Array.isArray(op.value.openingParts)) v.openingParts = startParts(op.value.openingParts, 0).filter(x => x.label);
       const i = state.people.findIndex(p => p.id === v.id);
       if (i >= 0) state.people[i] = { ...state.people[i], ...v }; else state.people.push(v);
       meta = true; applied++;

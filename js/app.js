@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 25; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 26; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -1523,6 +1523,26 @@ function friendDetail() {
     <div class="sheet-actions"><button class="btn primary wide" data-act="settle" data-kind="friend">Paid ${h(n.friend)} back</button></div>`, { label: `${n.friend}'s card` });
 }
 
+// "What makes up ₹10,638": the parts of the starting balance, then everything added since,
+// each signed the way the headline reads (they owe you, or you owe them).
+// A bare starting balance with nothing after it needs no breakdown.
+const PERSON_LINE = { lent: 'You lent', got: 'Paid you back', borrowed: 'You borrowed', repaid: 'You paid back' };
+function breakdownHtml(bd, who, label) {
+  if (!bd.lines.length && bd.start.every(p => !p.label)) return '';
+  const dir = bd.total < 0 ? -1 : 1;
+  const amt = (a) => { const v = a * dir; return `<b>${v < 0 ? '−' + fmt(-v) : fmt(v)}</b>`; };
+  const start = bd.start.map(p => `<li><span>${h(p.label || (bd.start.length > 1 ? 'Other' : 'Starting balance'))}</span>${amt(p.amount)}</li>`);
+  const since = bd.lines.map(l => `<li><span>${h(label(l))}${l.n > 1 ? ` <span class="bd-n">· ${l.n} payments</span>` : ''}</span>${amt(l.amount)}</li>`);
+  const head = (t) => `<li class="bd-group" aria-hidden="true">${t}</li>`;
+  const parts = bd.start.some(p => p.label); // a starting balance split into parts gets its own group
+  return `<h2 class="mini-h">Breakdown</h2>
+    <ul class="plain breakdown">
+      ${parts ? head('Starting balance') : ''}${start.join('')}
+      ${parts && since.length ? head('Since then') : ''}${since.join('')}
+      <li class="bd-total"><span>${bd.total > 0 ? `${h(who)} owes you` : bd.total < 0 ? `You owe ${h(who)}` : 'All square'}</span><b>${fmt(Math.abs(bd.total))}</b></li>
+    </ul>`;
+}
+
 function houseDetail() {
   const n = names();
   const hs = L.houseStatus(S.txns, S.settings);
@@ -1531,9 +1551,10 @@ function houseDetail() {
   const coveredTotal = covered.reduce((a, t) => a + t.amount, 0);
   openSheet(`<div class="sheet-head"><h1 class="sheet-title">${h(n.house)}</h1><button class="icon-btn" data-act="close" aria-label="Close">${icon('x')}</button></div>
     <p class="big-num ${hs.owed < 0 ? 'pos' : ''}">${money(Math.abs(hs.owed))}</p><p class="muted center">${hs.owed > 0 ? `you owe ${h(n.house)}` : hs.owed < 0 ? `${h(n.house)} owes you` : 'settled'}</p>
+    ${breakdownHtml(L.houseBreakdown(S.txns, S.settings), n.house, (l) => l.key === 'bill' ? `Bills from ${n.house}` : l.key === 'paid' ? `You paid ${n.house}` : `${cat(l.cat).name} you paid for`)
+      || (S.settings.houseOpening ? `<p class="hint">Includes a starting balance of ${fmt(Math.abs(S.settings.houseOpening))} (${S.settings.houseOpening > 0 ? 'you owed' : 'owed to you'}).</p>` : '')}
     ${hs.open.length ? `<h2 class="mini-h">Open bills</h2><ul class="plain">${hs.open.map(b => `<li><span>${h(b.note || 'Bill · ' + shortDate(b.date))}</span><b>${fmt(b.left)}</b></li>`).join('')}</ul>` : ''}
     ${covered.length ? `<h2 class="mini-h">House spends you covered · ${fmt(coveredTotal)}</h2><p class="hint">Send this list to ${h(n.house)} before the monthly calculation.</p><button class="btn ghost sm" data-act="copy-house">${icon('clipboard')}Copy list</button>` : ''}
-    ${S.settings.houseOpening ? `<p class="hint">Includes a starting balance of ${fmt(Math.abs(S.settings.houseOpening))} (${S.settings.houseOpening > 0 ? 'you owed' : 'owed to you'}).</p>` : ''}
     ${items.length ? `<ul class="rows" role="list">${items.slice(0, 30).map(txnRow).join('')}</ul>` : `<p class="hint">Add ${h(n.house)}’s monthly bill with <b>+</b> → Paid with: <b>${h(n.house)}’s bill</b>. Groceries you buy for the house: <b>For: ${h(n.house)}</b>.</p>`}
     <div class="sheet-actions"><button class="btn ghost" data-act="house-bill">${icon('plus')}Add bill</button><button class="btn primary wide" data-act="settle" data-kind="house">Paid ${h(n.house)}</button></div>`, { label: n.house });
 }
@@ -1556,7 +1577,8 @@ function personDetail(id) {
   openSheet(`<div class="sheet-head"><h1 class="sheet-title">${h(pp.name)}</h1><button class="icon-btn" data-act="close" aria-label="Close">${icon('x')}</button></div>
     <p class="big-num ${b > 0 ? 'pos' : ''}">${money(Math.abs(b))}</p><p class="muted center">${b > 0 ? `${h(pp.name)} owes you` : b < 0 ? `you owe ${h(pp.name)}` : 'all square'}</p>
     ${pp.note ? `<p class="hint">${h(pp.note)}</p>` : ''}
-    ${pp.opening ? `<p class="hint">Includes a starting balance of ${fmt(Math.abs(pp.opening))} (${pp.opening > 0 ? 'owed to you' : 'you owed'}).</p>` : ''}
+    ${breakdownHtml(L.personBreakdown(S.txns, pp, S.settings), pp.name, (l) => PERSON_LINE[l.key])
+      || (pp.opening ? `<p class="hint">Includes a starting balance of ${fmt(Math.abs(pp.opening))} (${pp.opening > 0 ? 'owed to you' : 'you owed'}).</p>` : '')}
     ${items.length ? `<ul class="rows" role="list">${items.slice(0, 30).map(txnRow).join('')}</ul>` : ''}
     <div class="sheet-actions"><button class="btn ghost" data-act="person-edit" data-id="${h(id)}">${icon('edit')}<span class="sr">Edit ${h(pp.name)}</span></button>
       <button class="btn primary wide" data-act="person-settle" data-id="${h(id)}" data-kind="${b > 0 ? 'got' : 'repaid'}">${b > 0 ? 'Got paid back' : b < 0 ? 'I paid back' : 'Add entry'}</button></div>`, { label: pp.name });

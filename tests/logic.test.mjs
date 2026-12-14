@@ -310,3 +310,30 @@ test('everyday payments are guessed from the weekday routine', () => {
   assert.equal(g('g1'), null);
   assert.equal(g('w1'), 'transport');
 });
+
+test('a balance is broken down into its starting parts and what came after', () => {
+  const s = { ...S, houseOpening: -1063800, balancesFrom: '2026-12-13',
+    houseOpeningParts: [{ label: 'Groceries carried over', amount: 330000 }, { label: 'Rent app', amount: 418400 }, { label: 'House groceries', amount: 255400 }, { label: 'His order', amount: 60000 }, { label: '', amount: 5 }] };
+  const txns = [
+    exp({ date: '2026-12-14', amount: 25000, owner: 'house', category: 'groceries' }),
+    exp({ date: '2026-12-15', amount: 15000, owner: 'house', category: 'groceries' }),
+    exp({ date: '2026-12-10', amount: 99900, owner: 'house', category: 'groceries', source: 'bank' }), // before the starting balance
+    exp({ date: '2026-12-20', amount: 1200000, account: 'house', category: 'rent', owner: 'me' }),
+    { id: 'p1', type: 'settle', settle: 'house', from: 'me', date: '2026-12-21', amount: 500000 },
+  ];
+  const b = L.houseBreakdown(txns, s);
+  assert.deepEqual(b.start.map(p => p.amount), [330000, 418400, 255400, 60000]);
+  assert.deepEqual(b.lines.map(l => [l.key, l.amount, l.n]), [['bill', -1200000, 1], ['paid', 500000, 1], ['covered:groceries', 40000, 2]]);
+  assert.equal(b.total, -L.houseStatus(txns, s).owed);
+  // A starting balance changed later keeps its parts and shows the rest on its own line.
+  const moved = L.houseBreakdown([], { ...s, houseOpening: -1100000 });
+  assert.deepEqual(moved.start.at(-1), { label: null, amount: 36200 });
+  assert.equal(moved.total, 1100000);
+
+  const p = { id: 'v', name: 'V', opening: 225000 };
+  const iou = (kind, amount) => ({ id: L.uid(), type: 'iou', person: 'v', kind, amount, date: '2026-12-20' });
+  const pb = L.personBreakdown([iou('lent', 50000), iou('got', 100000), iou('got', 25000)], p, s);
+  assert.deepEqual(pb.start, [{ label: null, amount: 225000 }]);
+  assert.deepEqual(pb.lines.map(l => [l.key, l.amount, l.n]), [['got', -125000, 2], ['lent', 50000, 1]]);
+  assert.equal(pb.total, L.peopleBalances([iou('lent', 50000), iou('got', 100000), iou('got', 25000)], [p], s).v);
+});
