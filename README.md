@@ -89,7 +89,11 @@ Paying from the Amazon Pay balance sends no bank SMS, but Amazon emails a receip
 
 **Automation tab → + → Email**. **Sender**: Amazon Pay India. **Subject Contains**: `Your payment of`. **Run Immediately**, Notify When Run off. Then **Run Shortcut → Send to Money**, and set its input to **Shortcut Input → Subject** (tap the variable and pick Subject, not the whole email).
 
-The email needs to arrive in Apple's Mail app. Each one becomes a shared spend from the Amazon Pay balance. If you paid with Amazon Pay UPI from Jupiter instead, the bank SMS for the same payment turns it into one Jupiter spend, not two.
+The email needs to arrive in Apple's Mail app, and the automation runs only when Mail downloads it. Gmail can't push to Apple Mail, so set **Settings → Apps → Mail → Mail Accounts → Fetch New Data** to Fetch, Every 15 Minutes, or open Mail to fetch at once. Each email becomes a shared spend from the Amazon Pay balance. If you paid with Amazon Pay UPI from Jupiter instead, the bank SMS for the same payment turns it into one Jupiter spend, not two.
+
+Pull down at the top of any screen in Pocket to check the server straight away (Settings → Check now does the same). Pocket also checks when it opens and again eight seconds later, in case the Shortcut was still sending.
+
+To see whether a payment reached the server: `curl -H "Authorization: Bearer $ADMIN_KEY" …/status` lists when messages arrived and were collected, never their text. The log clears itself after 3 days.
 
 ## Fixes from the Mac
 
@@ -142,6 +146,7 @@ This app was built following Google’s Modern Web Guidance (Chrome team). Guide
 - **dark-mode**: colour tokens use `light-dark()` with `color-scheme: light dark`. Raised layers get lighter surfaces instead of shadows.
 - **form-factor-adaptation**: `viewport-fit=cover`, with safe-area insets on the tab bar and sheets, and `dvh` units.
 - **privacy**: no third-party requests, and data stays on the device.
+- **pull-to-reveal**: pull-to-refresh is a gesture, so it has a button that does the same thing (Settings → Check now). The guide’s `scroll-initial-target` doesn’t fit a refresh that leaves nothing on screen, so the indicator is a fixed element driven by passive touch listeners.
 - **tooltip**: the Insights line chart shows its values in an inline readout that updates on touch, pointer and arrow keys, not a hover-only tooltip, because the figures are needed to act on. Every chart also has a table view.
 
 Type is Geist (SIL Open Font License), self-hosted.

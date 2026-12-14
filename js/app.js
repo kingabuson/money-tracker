@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 23; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 24; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -871,7 +871,7 @@ let syncing = null, lastTry = 0;
 async function syncInbox({ quiet = true, connecting = false } = {}) {
   const { inboxUrl, inboxKey } = S.settings;
   if (!inboxUrl || !inboxKey || syncing) return;
-  if (quiet && Date.now() - lastTry < 20000) return;
+  if (quiet && Date.now() - lastTry < 5000) return;
   lastTry = Date.now();
   syncing = (async () => {
     const base = inboxUrl.replace(/\/+$/, '');
@@ -922,14 +922,14 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
     if (added.length) {
       const review = added.filter(t => t.needsReview).length;
       render();
-      toast(`Added ${added.length} from bank messages${review ? ` · ${review} to sort` : ''}`);
+      toast(`Added ${added.length} payment${added.length > 1 ? 's' : ''}${review ? ` · ${review} to sort` : ''}`);
       // Same limit alerts as typing a spend in by hand.
       const after = L.categorySpend(S.txns, p, S.settings.budgetBasis), rank = { none: 0, ok: 0, full: 0, close: 1, over: 2 };
       for (const c of S.categories.filter(c => c.limit)) {
         const a = L.budgetState(before[c.id] || 0, c.limit, S.settings.alertAt).level, b = L.budgetState(after[c.id] || 0, c.limit, S.settings.alertAt).level;
         if (rank[b] > rank[a]) toast(b === 'over' ? `${c.name} is over its limit by ${fmt((after[c.id] || 0) - c.limit)}` : `${c.name} is at ${Math.round(((after[c.id] || 0) / c.limit) * 100)}% of ${fmt(c.limit)}`, b === 'over' ? 'crit' : 'warn');
       }
-    } else if (!quiet && !patched.length) { render(); toast(connecting ? 'Connected. New bank SMS will add themselves.' : linked.length ? `Matched ${linked.length} you’d already added` : 'No new bank messages'); }
+    } else if (!quiet && !patched.length) { render(); toast(connecting ? 'Connected. New bank SMS will add themselves.' : linked.length ? `Matched ${linked.length} you’d already added` : 'No new payments'); }
   })();
   try { await syncing; } catch (e) { if (!quiet) toast(e instanceof TypeError ? 'Couldn’t reach the message server. Check the address and your internet.' : e.message || 'Sync failed', 'warn'); } finally { syncing = null; }
 }
@@ -2037,6 +2037,38 @@ document.addEventListener('submit', async (e) => {
   }
 });
 
+// Pull down at the top of any screen to check the message server now (Settings → Check now does the same).
+function wirePullToRefresh() {
+  const el = $('#ptr');
+  if (!el) return;
+  const FAR = 70;
+  let start = null, pull = 0;
+  const set = (v) => { pull = v; el.style.setProperty('--pull', String(Math.round(v))); el.classList.toggle('ready', v >= FAR); };
+  const reset = () => { start = null; el.classList.add('settle'); set(0); };
+  addEventListener('touchstart', (e) => {
+    el.classList.remove('settle');
+    const blocked = e.touches.length !== 1 || scrollY > 0 || syncing || $('#sheet').open || e.target.closest('input, textarea, select, .hscroll, .viz-line');
+    start = blocked ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+  addEventListener('touchmove', (e) => {
+    if (!start) return;
+    const dx = e.touches[0].clientX - start.x, dy = e.touches[0].clientY - start.y;
+    if (pull === 0 && (dy <= 0 || Math.abs(dx) > dy)) { start = null; return; } // a scroll or a sideways swipe
+    set(Math.max(0, Math.min(110, dy * 0.5)));
+  }, { passive: true });
+  addEventListener('touchcancel', reset, { passive: true });
+  addEventListener('touchend', async () => {
+    if (!start) return;
+    start = null;
+    if (pull < FAR) { reset(); return; }
+    const { inboxUrl, inboxKey } = S.settings;
+    if (!inboxUrl || !inboxKey) { reset(); toast('Connect the message server in Settings first', 'warn'); return; }
+    el.classList.add('settle', 'busy'); set(FAR);
+    $('#announce').textContent = 'Checking for new payments';
+    try { await syncInbox({ quiet: false }); } finally { el.classList.remove('busy'); set(0); }
+  }, { passive: true });
+}
+
 // ---------- boot ----------
 async function boot() {
   wireSheet();
@@ -2047,7 +2079,13 @@ async function boot() {
   render();
   if (moved) toast(`${moved} Amazon Pay payment${moved > 1 ? 's' : ''} moved to your Amazon Pay balance, split with ${names().partner}`);
   syncInbox();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncInbox(); });
+  // Coming back from Mail: the Shortcut may still be sending the receipt, so look again a few seconds later.
+  let again;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(again);
+    if (document.visibilityState === 'visible') { syncInbox(); again = setTimeout(() => syncInbox(), 8000); }
+  });
+  wirePullToRefresh();
   // Prefill from a link: ?add&amount=250&merchant=Swiggy (for the Shortcuts recipe / bookmarks).
   const q = new URLSearchParams(location.search);
   if (q.has('add') || q.has('amount')) {

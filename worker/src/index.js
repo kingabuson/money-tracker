@@ -3,6 +3,7 @@
 //   GET  /inbox        app → lists waiting messages            (Authorization: Bearer APP_KEY)
 //   POST /inbox/ack    app → deletes the ones it has saved     (Authorization: Bearer APP_KEY)
 //   POST /patch        Mac → queues a correction for the app   (Authorization: Bearer ADMIN_KEY)
+//   GET  /status       Mac → when messages arrived and were collected, no text (ADMIN_KEY)
 // Messages that could hold a code (OTP etc.) or aren't money alerts are refused, and anything
 // not collected deletes itself after 3 days.
 import { isMoneySms, walletMail } from '../../js/sms.js';
@@ -35,6 +36,13 @@ async function hashId(text) {
   return [...new Uint8Array(d)].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
 }
 
+// A delivery log for working out where a missing payment got stuck: times and outcomes only, never the text.
+async function note(env, what) {
+  const at = Date.now();
+  const rnd = [...crypto.getRandomValues(new Uint8Array(3))].map(x => x.toString(16).padStart(2, '0')).join('');
+  await env.INBOX.put(`log:${at.toString(16).padStart(12, '0')}${rnd}`, JSON.stringify({ at, ...what }), { expirationTtl: TTL });
+}
+
 async function readText(req) {
   const raw = (await req.text()).slice(0, 4000);
   if ((req.headers.get('Content-Type') || '').includes('json')) {
@@ -52,11 +60,12 @@ export default {
     if (url.pathname === '/sms' && req.method === 'POST') {
       if (!(await authorised(req, env.PHONE_KEY))) return json({ error: 'unauthorised' }, 401);
       const text = (await readText(req)).replace(/\s+/g, ' ').trim();
-      if (!isMoneySms(text)) return json({ ok: true, kept: false }, 200);
+      if (!isMoneySms(text)) { await note(env, { ev: 'refused', len: text.length }); return json({ ok: true, kept: false }, 200); }
       // The same SMS sent twice is stored once. An Amazon receipt subject has no reference number,
       // so the minute it arrived keeps two same-sized orders apart.
       const id = await hashId(walletMail(text) ? `${text}|${Math.floor(Date.now() / 60000)}` : text);
       await env.INBOX.put('m:' + id, JSON.stringify({ id, text, at: Date.now() }), { expirationTtl: TTL });
+      await note(env, { ev: 'kept', kind: walletMail(text) ? 'amazon' : 'bank' });
       return json({ ok: true, kept: true }, 200);
     }
 
@@ -75,6 +84,7 @@ export default {
       const clean = (list) => (Array.isArray(list) ? list : []).filter(id => /^[0-9a-f]{24}$/.test(id)).slice(0, 500);
       const ids = clean(body.ids), pids = clean(body.patches);
       await Promise.all([...ids.map(id => env.INBOX.delete('m:' + id)), ...pids.map(id => env.INBOX.delete('p:' + id))]);
+      if (ids.length) await note(env, { ev: 'collected', n: ids.length });
       return json({ ok: true, deleted: ids.length + pids.length }, 200, cors);
     }
 
@@ -91,6 +101,13 @@ export default {
       const minApp = Number.isInteger(body.minApp) && body.minApp > 0 ? body.minApp : undefined; // older apps leave it waiting
       await env.INBOX.put('p:' + id, JSON.stringify({ id, note: String(body.note || '').slice(0, 200), ops: body.ops, minApp, at: Date.now() }), { expirationTtl: PATCH_TTL });
       return json({ ok: true, id, ops: body.ops.length }, 200);
+    }
+
+    if (url.pathname === '/status' && req.method === 'GET') {
+      if (!(await authorised(req, env.ADMIN_KEY))) return json({ error: 'unauthorised' }, 401);
+      const list = await env.INBOX.list({ prefix: 'log:' });
+      const log = (await Promise.all(list.keys.map(k => env.INBOX.get(k.name, 'json')))).filter(Boolean).sort((a, b) => a.at - b.at);
+      return json({ waiting: (await env.INBOX.list({ prefix: 'm:' })).keys.length, log }, 200);
     }
 
     return json({ error: 'not found' }, 404, cors);
