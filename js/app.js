@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 24; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 25; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -843,6 +843,23 @@ async function repairWalletMail() {
   return fixed.filter(t => t.viaMail).length;
 }
 
+// File unsorted everyday payments by the weekday routine (see dailyGuess). A guess stays marked
+// until the person files the payment themselves, so it can change: a "driver" paid again on other
+// days turns out to be a shop. Payments the person has filed are never touched.
+async function guessDaily() {
+  const days = L.payDays(S.txns), changed = [];
+  for (const t of S.txns) {
+    const open = t.type === 'expense' && t.needsReview;
+    const guessed = t.guess && t.category === t.guess && !open;
+    if (!open && !guessed) continue;
+    const g = L.dailyGuess(t, days);
+    if (g && (open || g !== t.category)) { t.category = g; t.guess = g; delete t.needsReview; changed.push(t); }
+    else if (!g && guessed) { t.category = 'other'; t.needsReview = true; delete t.guess; changed.push(t); }
+  }
+  if (changed.length) await db.put('txns', ...changed);
+  return changed;
+}
+
 function txnFromSms(m) {
   const mail = walletMail(m.text);
   if (mail) {
@@ -916,6 +933,7 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
     }
     const p = period(0), before = L.categorySpend(S.txns, p, S.settings.budgetBasis);
     if (added.length || linked.length) { await db.put('txns', ...added, ...linked); S.txns.push(...added); }
+    if (added.length) await guessDaily();
     if (done.length || patched.length) await fetch(base + '/inbox/ack', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: done, patches: patched }) });
     S.settings.lastSync = Date.now(); await saveMeta();
     if (patched.length) { render(); toast(`Updated from your Mac: ${fixes} change${fixes === 1 ? '' : 's'}`); }
@@ -936,7 +954,7 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
 
 // Apply a rule outcome (category or settle kind) to a transaction built from a bank line.
 function applyKind(t, category, dir) {
-  delete t.settle; delete t.from; delete t.needsReview; delete t.person; delete t.kind;
+  delete t.settle; delete t.from; delete t.needsReview; delete t.person; delete t.kind; delete t.guess;
   if (category && category.startsWith('iou:')) {
     const [, kind, pid] = category.split(':');
     t.type = 'iou'; t.kind = kind; t.person = pid; t.category = null;
@@ -1170,6 +1188,7 @@ function markSheet(t) {
       </div>
     </fieldset>
     <p class="hint">${st.what === 'lent' ? 'They owe you this until they pay it back.' : 'Money you owed. It comes off what you owe them and isn’t counted as a spend.'} <button type="button" class="link" data-act="person-new">Add someone</button></p>`}
+    ${t.guess && t.category === t.guess ? `<p class="hint">Pocket guessed ${t.guess === 'transport' ? 'an auto ride' : 'tea or lunch'} from your weekday routine. Pick another category if that’s wrong.</p>` : ''}
     ${t.narration ? `<details class="from-msg"><summary>Message it came from</summary><p class="mono">${h(t.narration)}</p></details>` : ''}
     <div class="sheet-actions">
       <button type="button" class="btn ghost" data-act="edit-full" data-id="${h(t.id)}">Edit amount or date</button>
@@ -1202,7 +1221,7 @@ async function applyMark(form, changed) {
     else { Object.assign(t, { type: 'settle', settle: to, from: 'me' }); delete t.person; delete t.kind; }
     t.category = null;
   }
-  delete t.needsReview;
+  delete t.needsReview; delete t.guess;
   S.txns[i] = t;
   await db.put('txns', t);
   render();
@@ -1413,7 +1432,7 @@ async function saveDraft() {
   if (!amount) return;
   const old = d.orig || {};
   const t = { ...old, id: d.id || L.uid(), amount, date: d.date || today(), note: d.note.trim(), createdAt: old.createdAt || Date.now(), source: old.source || 'manual' };
-  delete t.needsReview;
+  delete t.needsReview; delete t.guess;
   const p = period(0);
   const before = L.categorySpend(S.txns, p, S.settings.budgetBasis);
   if (d.type === 'expense') {
@@ -1892,7 +1911,7 @@ document.addEventListener('click', async (e) => {
     case 'review-rest': {
       const rest = S.txns.filter(t => t.needsReview);
       confirmSheet('Keep the rest as they are?', `${rest.length} lines keep their best-guess category (most go to Other). You can still change any of them in Activity.`, 'Keep them', async () => {
-        for (const t of rest) delete t.needsReview;
+        for (const t of rest) { delete t.needsReview; delete t.guess; }
         await db.put('txns', ...rest); render(); toast(`${rest.length} lines sorted`);
       }, 'primary');
       break;
@@ -2074,9 +2093,14 @@ async function boot() {
   wireSheet();
   await load();
   const moved = await repairWalletMail();
+  const guessed = (await guessDaily()).filter(t => t.guess);
   const v = location.hash.slice(1);
   if (v && (TABS.includes(v) || v === 'settings')) S.view = v;
   render();
+  if (guessed.length > 5) {
+    const autos = guessed.filter(t => t.guess === 'transport').length;
+    toast(`Sorted ${guessed.length} everyday payments: ${autos} auto ride${autos === 1 ? '' : 's'}, ${guessed.length - autos} tea or lunch`);
+  }
   if (moved) toast(`${moved} Amazon Pay payment${moved > 1 ? 's' : ''} moved to your Amazon Pay balance, split with ${names().partner}`);
   syncInbox();
   // Coming back from Mail: the Shortcut may still be sending the receipt, so look again a few seconds later.

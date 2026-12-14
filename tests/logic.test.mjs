@@ -289,3 +289,24 @@ test('insights: running total, sources, places, ticks', () => {
   assert.deepEqual(L.niceTicks(7600000, 4), [0, 2000000, 4000000, 6000000, 8000000]);
   assert.deepEqual(L.niceTicks(0), [0]);
 });
+
+test('everyday payments are guessed from the weekday routine', () => {
+  const e = (id, date, rupees, payee, extra = {}) => ({ id, type: 'expense', date, amount: rupees * 100, payee, ...extra });
+  const txns = [
+    e('a1', '2026-12-14', 56, '9000000001@ybl'),            // Monday, new driver → auto
+    e('a2', '2026-12-13', 56, '9000000002@ybl'),            // Sunday → leave
+    e('a3', '2026-12-14', 600, '9000000003@ybl'),           // too big for an auto → leave
+    e('t1', '2026-12-08', 45, 'q100@ybl'), e('t2', '2026-12-09', 50, 'q100@ybl'), e('t3', '2026-12-10', 45, 'q100@ybl'), // tea shop
+    e('f1', '2026-12-08', 100, 'friend@okaxis'), e('f2', '2026-12-09', 100, 'friend@okaxis'), e('f3', '2026-12-10', 100, 'friend@okaxis'), // a person, not a shop QR
+    e('g1', '2026-12-14', 80, 'pg.razorpay@axisbank'),      // payment gateway → leave
+    e('w1', '2026-12-14', 50, null, { merchant: 'Ravi', viaMail: true }), // wallet, new payee → auto
+  ];
+  const days = L.payDays(txns), g = (id) => L.dailyGuess(txns.find(t => t.id === id), days);
+  assert.equal(g('a1'), 'transport');
+  assert.equal(g('a2'), null);
+  assert.equal(g('a3'), null);
+  assert.equal(g('t2'), 'food');
+  assert.equal(g('f2'), null);
+  assert.equal(g('g1'), null);
+  assert.equal(g('w1'), 'transport');
+});

@@ -632,6 +632,37 @@ export function uid() {
   return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 }
 
+// ---------- everyday payments, guessed from the weekday routine ----------
+// Weekdays go: auto to the bus stop, BMTC bus, sometimes an auto or tea near the office, lunch,
+// then the same in reverse. Autos are a different driver almost every time; tea and lunch are the
+// same few shops. So a UPI handle paid only on one day, ₹30–250 on a weekday, is an auto ride, and
+// a shop QR (or a wallet payee) paid on 3+ days, ₹200 or less a time, is tea or lunch.
+const NOT_DAILY = /razorpay|\.rz\b|bajajpay|cashfree|billdesk|payu|ccavenue|gpay-|okbiz|^pg\.|@apl\b|jupiter|^bank message$|^amazon pay/;
+const SHOP_QR = /^(q\d+@|paytmqr|paytm\.[sd]|bharatpe)/;
+const payKey = (t) => normalise(t.payee || t.merchant);
+
+// Every date each payee was paid on (any kind of entry, so friends paid back count as people).
+export function payDays(txns) {
+  const m = new Map();
+  for (const t of txns) {
+    const k = payKey(t);
+    if (!k) continue;
+    if (!m.has(k)) m.set(k, new Set());
+    m.get(k).add(t.date);
+  }
+  return m;
+}
+
+export function dailyGuess(t, days) {
+  if (t.type !== 'expense' || !t.date) return null;
+  const key = payKey(t);
+  if (!key || NOT_DAILY.test(key)) return null;
+  const n = days.get(key)?.size || 0, rupees = t.amount / 100, wd = parseISO(t.date).getDay();
+  if (n >= 3 && rupees <= 200 && (SHOP_QR.test(key) || t.viaMail)) return 'food';
+  if (n === 1 && wd >= 1 && wd <= 5 && rupees >= 30 && rupees <= 250) return 'transport';
+  return null;
+}
+
 // ---------- corrections from the Mac (queued on the message server) ----------
 // A patch is a list of ops. Only these ops exist, and each is checked before it touches data:
 //   txn.put    { value: full entry }          add or replace one entry
