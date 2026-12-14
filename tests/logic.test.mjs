@@ -385,3 +385,15 @@ test('where the salary went: every payment out of Jupiter, grouped', () => {
   assert.equal(f.went, 400000 + 2250000 + 718400 + 300000);
   assert.equal(f.left, 7300000 - f.went); // the 2,500 moved into Pots is still yours
 });
+
+test('money paid back for a lunch takes it off Food', () => {
+  const p = { start: '2026-12-01', end: '2026-12-31' };
+  const txns = [
+    exp({ date: '2026-12-02', amount: 60000, category: 'food', account: 'amazon', owner: 'shared' }),
+    { id: 'r', type: 'income', category: 'food', owner: 'me', account: 'jupiter', amount: 22000, date: '2026-12-02' },
+    { id: 'i', type: 'income', category: 'income', owner: 'me', account: 'jupiter', amount: 50000, date: '2026-12-03' },
+  ];
+  assert.equal(L.categorySpend(txns, p, 'mine').food, 30000 - 22000);
+  assert.equal(L.periodTotals(txns, p, 'mine').spent, 8000);
+  assert.equal(L.isRefund(txns[2]), false);
+});

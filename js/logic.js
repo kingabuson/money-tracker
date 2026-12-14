@@ -196,8 +196,14 @@ export function shareOf(t, who) {
 
 export function isSpend(t) { return t.type === 'expense' && t.category !== 'transfer'; }
 
-// What counts toward budgets/spend: my share, or the whole amount.
+// Money paid back for something bought, like a friend paying for the lunch you covered: an
+// income filed under a spending category. It takes that much off the category.
+const NOT_REFUND = ['salary', 'income', 'transfer'];
+export function isRefund(t) { return t.type === 'income' && !!t.category && !NOT_REFUND.includes(t.category); }
+
+// What counts toward budgets/spend: my share, or the whole amount. Refunds count against it.
 export function spendAmount(t, basis = 'mine') {
+  if (isRefund(t)) return -(basis === 'all' ? t.amount : Math.round(t.amount * shareOf(t, 'me')));
   if (!isSpend(t)) return 0;
   return basis === 'all' ? t.amount : Math.round(t.amount * shareOf(t, 'me'));
 }
