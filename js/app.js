@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import * as L from './logic.js';
 import { readRows, detectColumns, toLines } from './importer.js';
-import { smsDate, smsRef, smsVpa, amazonPayMail } from './sms.js';
+import { smsDate, smsRef, smsVpa, walletMail } from './sms.js';
 
 const { fmt, shortDate, today } = L;
 
@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 22; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 23; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -825,8 +825,26 @@ function txnFromLine(l, isSalary, now) {
 
 // ---------- bank messages (server inbox) ----------
 // A bank SMS forwarded by the Shortcut becomes a transaction like a statement line would.
+// Entries from earlier versions that came from an Amazon Pay receipt worded differently were
+// filed as Jupiter bank payments. Turn them into shared wallet spends; checks each entry once.
+async function repairWalletMail() {
+  const fixed = [];
+  for (const t of S.txns) {
+    if (t.source !== 'sms' || t.viaMail || t.mailChecked || t.account !== 'jupiter' || t.type !== 'expense' || t.payee || t.smsRef) continue;
+    t.mailChecked = true;
+    const mail = walletMail(t.narration || '');
+    if (mail && mail.amount === t.amount) {
+      Object.assign(t, { account: 'amazon', paidBy: 'wallet', method: 'wallet', viaMail: true, owner: t.owner === 'me' ? 'shared' : t.owner });
+      if (t.merchant === 'Bank message' || !t.merchant) t.merchant = mail.merchant;
+    }
+    fixed.push(t);
+  }
+  if (fixed.length) await db.put('txns', ...fixed);
+  return fixed.filter(t => t.viaMail).length;
+}
+
 function txnFromSms(m) {
-  const mail = amazonPayMail(m.text);
+  const mail = walletMail(m.text);
   if (mail) {
     // Amazon Pay receipt email: paid from the shared wallet unless a Jupiter SMS shows it was Amazon UPI.
     const t = { id: L.uid(), date: smsDate('', m.at), amount: mail.amount, merchant: mail.merchant, narration: m.text.slice(0, 240), account: 'amazon', paidBy: 'wallet', owner: 'shared', method: 'wallet', source: 'sms', viaMail: true, smsId: m.id, createdAt: Date.now() };
@@ -1152,6 +1170,7 @@ function markSheet(t) {
       </div>
     </fieldset>
     <p class="hint">${st.what === 'lent' ? 'They owe you this until they pay it back.' : 'Money you owed. It comes off what you owe them and isn’t counted as a spend.'} <button type="button" class="link" data-act="person-new">Add someone</button></p>`}
+    ${t.narration ? `<details class="from-msg"><summary>Message it came from</summary><p class="mono">${h(t.narration)}</p></details>` : ''}
     <div class="sheet-actions">
       <button type="button" class="btn ghost" data-act="edit-full" data-id="${h(t.id)}">Edit amount or date</button>
       <button type="button" class="btn primary" data-act="mark-done">Done</button>
@@ -2022,9 +2041,11 @@ document.addEventListener('submit', async (e) => {
 async function boot() {
   wireSheet();
   await load();
+  const moved = await repairWalletMail();
   const v = location.hash.slice(1);
   if (v && (TABS.includes(v) || v === 'settings')) S.view = v;
   render();
+  if (moved) toast(`${moved} Amazon Pay payment${moved > 1 ? 's' : ''} moved to your Amazon Pay balance, split with ${names().partner}`);
   syncInbox();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncInbox(); });
   // Prefill from a link: ?add&amount=250&merchant=Swiggy (for the Shortcuts recipe / bookmarks).

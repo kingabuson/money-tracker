@@ -24,6 +24,23 @@ export function amazonPayMail(text) {
   return amount > 0 ? { amount, merchant: m[2].trim().replace(/\.$/, '') } : null;
 }
 
+// Bank SMS always name the account, card or bank. A forwarded payment message with none of
+// that comes from the Amazon Pay receipt email (the only non-bank sender wired to the server),
+// however Amazon words it: "Your payment of ₹ 50.0 to X was successful", "You paid ₹50 to X", …
+const BANK_MARK = /\ba\/c\b|\bacc(?:oun)?t\b|\bacct\b|x{2,}\d{2,}|\*{2,}\d{2,}|\bbank\b|\bjupiter\b|\bfederal\b|\bupi ref\b|\bref(?:erence)?\.? ?no\b|\bneft\b|\bimps\b|\brtgs\b|\bavl\.? bal|\bcard ending\b|\b(?:debit|credit) card\b/i;
+const MONEY_IN = /\b(credited|received|deposited|refund(?:ed)?|cashback|added to)\b/i;
+export function walletMail(text) {
+  const exact = amazonPayMail(text);
+  if (exact) return exact;
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!isMoneySms(s) || BANK_MARK.test(s) || MONEY_IN.test(s)) return null;
+  const a = s.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const amount = a ? Math.round(Number(a[1].replace(/,/g, '')) * 100) : 0;
+  if (!(amount > 0)) return null;
+  const to = s.match(/\bto\s+(.{1,60}?)(?:\.?\s+(?:was|is|has|on|via|using|from|successful(?:ly)?|for)\b|\.?\s*$)/i);
+  return { amount, merchant: to ? to[1].trim().replace(/\.$/, '') : 'Amazon Pay' };
+}
+
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const pad = (n) => String(n).padStart(2, '0');
 

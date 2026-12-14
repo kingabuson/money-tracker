@@ -5,7 +5,7 @@
 //   POST /patch        Mac → queues a correction for the app   (Authorization: Bearer ADMIN_KEY)
 // Messages that could hold a code (OTP etc.) or aren't money alerts are refused, and anything
 // not collected deletes itself after 3 days.
-import { isMoneySms, amazonPayMail } from '../../js/sms.js';
+import { isMoneySms, walletMail } from '../../js/sms.js';
 
 const TTL = 3 * 86400;
 const PATCH_TTL = 30 * 86400; // corrections wait longer: the app may not be opened for a while
@@ -55,7 +55,7 @@ export default {
       if (!isMoneySms(text)) return json({ ok: true, kept: false }, 200);
       // The same SMS sent twice is stored once. An Amazon receipt subject has no reference number,
       // so the minute it arrived keeps two same-sized orders apart.
-      const id = await hashId(amazonPayMail(text) ? `${text}|${Math.floor(Date.now() / 60000)}` : text);
+      const id = await hashId(walletMail(text) ? `${text}|${Math.floor(Date.now() / 60000)}` : text);
       await env.INBOX.put('m:' + id, JSON.stringify({ id, text, at: Date.now() }), { expirationTtl: TTL });
       return json({ ok: true, kept: true }, 200);
     }

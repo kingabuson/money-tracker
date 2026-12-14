@@ -307,6 +307,9 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .mark-meta { font-size: 13px; color: var(--ink-2); text-wrap: balance; }
 .mark .cat-grid { margin-block: 14px 4px; }
 .mark .hint .link { white-space: nowrap; }
+.from-msg { margin-block: 12px 4px; font-size: 13px; color: var(--ink-2); }
+.from-msg summary { cursor: pointer; min-block-size: 32px; display: flex; align-items: center; }
+.from-msg p { margin-block-start: 4px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
 
 /* alerts ------------------------------------------------------------------------ */
 .alerts ul { display: flex; flex-direction: column; gap: 8px; }
