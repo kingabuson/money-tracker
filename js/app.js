@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 30; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 31; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -315,13 +315,13 @@ function budgetRow(c, s) {
 function rentRow(p) {
   const n = names(), r = L.rentStatus(S.txns, p), owed = L.houseStatus(S.txns, S.settings).owed;
   const note = r.paid ? `Paid ${h(n.house)} on ${shortDate(r.last)}`
-    : owed < 0 ? `${h(n.house)} owes you ${fmt(-owed)}, which comes off it`
-    : owed > 0 ? `${fmt(owed)} to pay ${h(n.house)}` : `Pay ${h(n.house)} when the bill comes`;
+    : owed < 0 ? `${h(n.house)} owes you ${fmt(-owed)}. It comes off the rent.`
+    : owed > 0 ? `${fmt(owed)} to pay ${h(n.house)}.` : `Pay ${h(n.house)} when the bill comes.`;
   return `<li><button class="mrow" data-act="house-detail">
     <span class="tile cat sm" style="--h:${hueFor('rent')}">${icon(cat('rent').icon)}</span>
     <span class="mrow-main">
-      <span class="mrow-top"><span class="mrow-name">Rent this month</span><span class="mrow-fig">${r.paid ? fmt(r.amount) : ''}</span></span>
-      <span class="mrow-state">${r.paid ? statusPill('full') : `<span class="pill warn">${icon('alert')}Not paid</span>`}<span>${note}</span></span>
+      <span class="mrow-top"><span class="mrow-name">Rent this month</span>${r.paid ? `<span class="mrow-fig">${fmt(r.amount)}</span>${statusPill('full')}` : `<span class="pill warn">${icon('alert')}Not paid</span>`}</span>
+      <span class="mrow-note">${note}</span>
     </span></button></li>`;
 }
 
