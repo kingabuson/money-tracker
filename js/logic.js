@@ -822,7 +822,7 @@ export const FLOW_OUT = ['spent', 'debts', 'others', 'lent', 'topups', 'pots'];
 export function salaryFlow(txns, period) {
   const out = { spent: 0, debts: 0, others: 0, lent: 0, topups: 0, pots: 0 };
   const inn = { salary: 0, other: 0 };
-  const items = { debts: [], others: [], lent: [], topups: [] };
+  const items = { spent: [], debts: [], others: [], lent: [], topups: [] };
   for (const t of txns) {
     if (t.account !== 'jupiter' || t.date < period.start || t.date > period.end) continue;
     const pot = t.payee === 'jupiter-pot';
@@ -836,6 +836,7 @@ export function salaryFlow(txns, period) {
       else {
         const mine = Math.round(t.amount * shareOf(t, 'me'));
         out.spent += mine;
+        if (mine) items.spent.push({ ...t, amount: mine });
         if (t.amount > mine) { out.others += t.amount - mine; items.others.push({ ...t, amount: t.amount - mine }); }
       }
     } else if (t.type === 'iou') {

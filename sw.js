@@ -1,5 +1,5 @@
 // Offline-first service worker: the whole app is cached; no data ever goes to a server.
-const VERSION = 'money-v33';
+const VERSION = 'money-v34';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/logic.js', './js/sms.js', './js/db.js', './js/importer.js',
