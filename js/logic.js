@@ -728,6 +728,7 @@ export function dailyGuess(t, days) {
 //   rule.put   { match, category, owner? }  owner: me | shared | partner | house
 //   person.put { value: { id, name, opening?, note?, openingParts? } }
 //   category.set { id, set: { name?, limit? } }
+//   category.put { value: { id, name, icon?, limit? } }  add a category, or rename an existing one
 const TXN_TYPES = ['expense', 'income', 'topup', 'settle', 'iou'];
 const LOCKED_SETTINGS = ['inboxUrl', 'inboxKey', 'lastSync', 'lastBackup'];
 const LOCKED_TXN_FIELDS = ['id', 'createdAt'];
@@ -780,6 +781,13 @@ export function applyPatch(state, ops) {
       if (Array.isArray(op.value.openingParts)) v.openingParts = startParts(op.value.openingParts, 0).filter(x => x.label);
       const i = state.people.findIndex(p => p.id === v.id);
       if (i >= 0) state.people[i] = { ...state.people[i], ...v }; else state.people.push(v);
+      meta = true; applied++;
+    } else if (op.op === 'category.put' && plain(op.value) && okId(op.value.id) && typeof op.value.name === 'string' && op.value.name.trim()
+      && !SYSTEM_CATEGORIES.some(c => c.id === op.value.id)) {
+      const v = op.value, c = state.categories.find(x => x.id === v.id);
+      const icon = typeof v.icon === 'string' && /^[a-z-]{1,20}$/.test(v.icon) ? v.icon : 'other';
+      if (c) { c.name = v.name.trim(); if (v.icon) c.icon = icon; }
+      else state.categories.splice(Math.max(0, state.categories.findIndex(x => x.id === 'other')), 0, { id: v.id, name: v.name.trim(), icon, limit: Number.isInteger(v.limit) && v.limit >= 0 ? v.limit : 0 });
       meta = true; applied++;
     } else if (op.op === 'category.set' && okId(op.id) && plain(op.set)) {
       const c = state.categories.find(x => x.id === op.id);

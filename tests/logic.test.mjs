@@ -349,3 +349,15 @@ test('rent counts as paid only when a payment goes out in the budget month', () 
   assert.deepEqual(L.rentStatus([bill, old, pay], p), { paid: true, amount: 1100000, last: '2026-12-05' });
   assert.equal(L.rentStatus([exp({ date: '2026-12-03', amount: 500000, category: 'rent' })], p).paid, true);
 });
+
+test('a fix from the Mac can add a category', () => {
+  const state = { txns: [], settings: {}, rules: [], people: [], categories: L.DEFAULT_CATEGORIES.map(c => ({ ...c })) };
+  const r = L.applyPatch(state, [
+    { op: 'category.put', value: { id: 'wallet-lump', name: 'Amazon Pay spends', icon: 'card' } },
+    { op: 'category.put', value: { id: 'salary', name: 'Nope' } },
+  ]);
+  assert.equal(r.applied, 1); assert.equal(r.skipped, 1);
+  const i = state.categories.findIndex(c => c.id === 'wallet-lump');
+  assert.equal(state.categories[i + 1].id, 'other');
+  assert.deepEqual(state.categories[i], { id: 'wallet-lump', name: 'Amazon Pay spends', icon: 'card', limit: 0 });
+});
