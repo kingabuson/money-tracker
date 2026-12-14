@@ -184,9 +184,10 @@ test('bank history before the start date does not move balances twice', () => {
     { type: 'iou', person: 'a', kind: 'repaid', amount: 1000000, date: '2026-12-01', source: 'bank' }, // already in the opening
     { type: 'iou', person: 'a', kind: 'repaid', amount: 1000000, date: '2026-12-20', source: 'bank' },
     { type: 'iou', person: 'a', kind: 'repaid', amount: 500000, date: '2026-12-10', source: 'manual' },
+    { type: 'iou', person: 'a', kind: 'repaid', amount: 700000, date: '2026-12-11', source: 'sms' }, // a bank message, also in the opening
   ];
   assert.equal(L.peopleBalances(txns, people, settings).a, -6500000 + 1000000 + 500000);
-  assert.equal(L.peopleBalances(txns, people).a, -6500000 + 2500000);
+  assert.equal(L.peopleBalances(txns, people).a, -6500000 + 3200000);
 });
 
 test('Jupiter Pots: typed balance plus later moves, older moves ignored', () => {

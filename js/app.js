@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 27; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 28; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -1066,7 +1066,7 @@ function viewSettings() {
     <section class="card pad">
       <h2 class="card-h">Starting balances</h2>
       <label class="field"><span>Balances are as of</span><input name="balancesFrom" type="date" value="${s.balancesFrom || ''}" max="${today()}"></label>
-      <p class="muted">Bank lines imported from this day or earlier still count as spending, but don’t change what people owe. Their starting balances already include them.</p>
+      <p class="muted">Bank lines and bank messages from this day or earlier still count as spending, but don’t change what people owe. Their starting balances already include them.</p>
     </section>
   </form>
 

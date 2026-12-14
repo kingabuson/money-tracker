@@ -202,11 +202,11 @@ export function spendAmount(t, basis = 'mine') {
   return basis === 'all' ? t.amount : Math.round(t.amount * shareOf(t, 'me'));
 }
 
-// Starting balances (people, housemate) are typed in as of a date. Bank lines imported from
-// before that date are history: they still count as spending, but must not move the balances
-// again, or the same repayment would be counted twice.
+// Starting balances (people, housemate) are typed in as of a date. Bank lines and bank messages
+// from that date or before are history: they still count as spending, but must not move the
+// balances again, or the same repayment would be counted twice. Entries typed by hand still count.
 export function inBalances(t, settings = {}) {
-  return !(settings.balancesFrom && t.source === 'bank' && t.date <= settings.balancesFrom);
+  return !(settings.balancesFrom && (t.source === 'bank' || t.source === 'sms') && t.date <= settings.balancesFrom);
 }
 
 // Positive: partner owes me. Negative: I owe partner.
