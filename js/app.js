@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 32; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 33; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -180,11 +180,11 @@ function viewHome() {
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'Late night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
-  // What you have is your own money: Jupiter plus the Pots. The Amazon Pay balance is loaded from
-  // the friend's card, so it's borrowed money: shown, never counted. Bills due before the month
-  // ends are set aside first.
+  // Money you have: Jupiter plus the Amazon Pay balance. Pots are savings, so they're shown but
+  // not counted. Bills due before the month ends are set aside first. What's left of the salary
+  // is a separate figure, on the month card.
   const pool = tot.income || limitTotal;
-  const have = (bank.balance ?? 0) + pots.balance;
+  const have = (bank.balance ?? 0) + wallet.balance;
   const dues = (friend.dueNow > 0 && friend.dueDate <= p.end ? friend.dueNow : 0) + Math.max(0, house.owed);
   const perDay = Math.max(0, Math.floor((have - dues) / daysLeft / 100) * 100);
   const shops = sortShopsLeft();
@@ -221,13 +221,13 @@ function viewHome() {
         <span class="source-num">${bank.balance == null ? '—' : fmt(bank.balance)}</span>
         <span class="source-sub">${bank.balance == null ? 'Add your balance' : 'See payments'}</span>
       </button>
-      <button class="source" data-go="settings">
-        <span class="source-top">${icon('target')}<span>Pots</span></span>
-        <span class="source-num">${fmt(pots.balance)}</span>
-        <span class="source-sub">${pots.balance ? 'Saved in Jupiter' : 'Add what’s in them'}</span>
+      <button class="source" data-act="source" data-f="amazon">
+        <span class="source-top">${icon('transfer')}<span>Amazon Pay</span></span>
+        <span class="source-num">${fmt(wallet.balance)}</span>
+        <span class="source-sub">${walletSpent ? `${fmt(walletSpent)} spent this month` : 'See payments'}</span>
       </button>
     </div>
-    <button class="hero-pots" data-act="source" data-f="amazon">${icon('transfer')}<span>Amazon Pay <b>${fmt(wallet.balance)}</b></span><span class="hero-pots-note">Card money, not counted${walletSpent ? ` · ${fmt(walletSpent)} spent` : ''}</span></button>
+    ${pots.balance || S.settings.potsOpening ? `<button class="hero-pots" data-go="settings">${icon('target')}<span>Jupiter Pots <b>${fmt(pots.balance)}</b></span><span class="hero-pots-note">Saved, not counted</span></button>` : ''}
     ${lateSalary ? `<div class="hero-note"><p>Your salary came on ${shortDate(lateSalary.date)}, just before this month, so it isn’t counted here.</p><button class="btn sm" data-act="month-salary">Count from salary day</button></div>` : ''}
   </section>
 
