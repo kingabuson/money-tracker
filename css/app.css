@@ -50,6 +50,7 @@
   --s2: light-dark(#f47230, #e76624);
   --s3: light-dark(#00b894, #00a888);
   --s4: light-dark(#f2a600, #d28e05);
+  --s5: light-dark(#ee7fac, #e24d8b);
 
   --r-card: 22px;
   --r-hero: 28px;
@@ -212,9 +213,10 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .source-top .i { stroke-width: 1.6; }
 .source-num { font-size: 22px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin-block-start: 4px; overflow-wrap: anywhere; }
 .source-sub { font-size: 12px; color: oklch(0.74 0.01 265); text-wrap: balance; }
-.hero-pots { display: flex; align-items: center; gap: 8px; min-block-size: 44px; margin-block: 6px -10px; font-size: 13px; color: oklch(0.8 0.01 265); text-decoration: none; }
+.hero-pots { display: flex; align-items: center; gap: 8px; inline-size: 100%; min-block-size: 44px; margin-block: 6px -10px; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: oklch(0.8 0.01 265); text-decoration: none; text-align: start; cursor: pointer; }
 .hero-pots b { color: oklch(0.97 0.005 90); font-weight: 600; font-variant-numeric: tabular-nums; }
-.hero-pots-note { margin-inline-start: auto; color: oklch(0.68 0.01 265); }
+.hero-pots > span:first-of-type { white-space: nowrap; }
+.hero-pots-note { margin-inline-start: auto; color: oklch(0.68 0.01 265); text-align: end; }
 
 /* this month: spend against income, under the money you have */
 .month-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-block-end: 12px; }
@@ -687,3 +689,25 @@ details[open] > summary::before { rotate: 45deg; }
 .sync-now { margin-block-start: 12px; }
 .hero-note { margin-block-start: 12px; padding: 12px 14px; border-radius: max(0px, calc(var(--r-hero) - 20px)); background: rgb(255 255 255 / 0.06); display: grid; gap: 10px; justify-items: start; font-size: 14px; color: var(--ink-2); }
 .pill.done { color: var(--ink-2); background: var(--surface-2); }
+
+/* where your salary went ---------------------------------------------------- */
+.ring-wrap { display: grid; place-items: center; margin-block: 8px 4px; }
+.ring { inline-size: min(220px, 60vw); block-size: auto; overflow: visible; }
+.ring-arc { fill: none; stroke-width: 18; }
+.r0 { stroke: var(--surface-2); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.r1 { stroke: var(--s1); background: var(--s1); }
+.r2 { stroke: var(--s2); background: var(--s2); }
+.r3 { stroke: var(--s3); background: var(--s3); }
+.r4 { stroke: var(--s4); background: var(--s4); }
+.r5 { stroke: var(--s5); background: var(--s5); }
+.ring-num { text-anchor: middle; font-size: 22px; font-weight: 650; letter-spacing: -0.03em; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.ring-cap { text-anchor: middle; font-size: 12px; fill: var(--ink-3); }
+.flow-legend { list-style: none; padding: 0; margin-block-start: 8px; }
+.flow-legend li { display: flex; gap: 10px; align-items: flex-start; padding-block: 9px; border-top: 1px solid var(--hairline); }
+.flow-legend li:first-child { border-top: 0; }
+.flow-legend .sw { flex-shrink: 0; inline-size: 10px; block-size: 10px; border-radius: 3px; margin-block-start: 5px; }
+.fl-main { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; gap: 2px; }
+.fl-top { display: flex; justify-content: space-between; gap: 10px; font-size: 14.5px; }
+.fl-l { font-weight: 550; }
+.fl-v { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fl-d { font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; text-wrap: pretty; }

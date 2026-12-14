@@ -815,6 +815,44 @@ export function cumulativeByDay(txns, period, basis) {
   return daily.map(v => (run += v));
 }
 
+// Where the money in Jupiter went in a budget month: every payment out, grouped by what it was,
+// and every payment in. Spending is your share; the rest of a shared or housemate spend is money
+// paid for others, which they owe back. Money moved to and from Pots is netted.
+export const FLOW_OUT = ['spent', 'debts', 'others', 'lent', 'topups', 'pots'];
+export function salaryFlow(txns, period) {
+  const out = { spent: 0, debts: 0, others: 0, lent: 0, topups: 0, pots: 0 };
+  const inn = { salary: 0, other: 0 };
+  const items = { debts: [], others: [], lent: [], topups: [] };
+  for (const t of txns) {
+    if (t.account !== 'jupiter' || t.date < period.start || t.date > period.end) continue;
+    const pot = t.payee === 'jupiter-pot';
+    if (t.type === 'income') {
+      if (pot) out.pots -= t.amount;
+      else if (t.category === 'salary') inn.salary += t.amount;
+      else inn.other += t.amount;
+    } else if (t.type === 'expense') {
+      if (pot) out.pots += t.amount;
+      else if (t.category === 'transfer') { out.debts += t.amount; items.debts.push(t); }
+      else {
+        const mine = Math.round(t.amount * shareOf(t, 'me'));
+        out.spent += mine;
+        if (t.amount > mine) { out.others += t.amount - mine; items.others.push({ ...t, amount: t.amount - mine }); }
+      }
+    } else if (t.type === 'iou') {
+      if (t.kind === 'lent') { out.lent += t.amount; items.lent.push(t); }
+      else if (t.kind === 'repaid') { out.debts += t.amount; items.debts.push(t); }
+      else inn.other += t.amount;
+    } else if (t.type === 'settle') {
+      if (t.from === 'me') { out.debts += t.amount; items.debts.push(t); } else inn.other += t.amount;
+    } else if (t.type === 'topup') { out.topups += t.amount; items.topups.push(t); }
+  }
+  // Left of the salary: what came in (salary, money people sent back, anything taken out of Pots)
+  // less everything that went out. Money put in Pots is still yours, so it isn't taken off.
+  const went = out.spent + out.debts + out.others + out.lent + out.topups;
+  const cameIn = inn.salary + inn.other + Math.max(0, -out.pots);
+  return { out, in: inn, items, went, cameIn, left: cameIn - went };
+}
+
 // Where spend was paid from. Jupiter, the Amazon Pay balance, the friend's card, then the rest.
 export const SOURCES = ['jupiter', 'amazon', 'friend', 'other'];
 export function spendBySource(txns, period, basis) {

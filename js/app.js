@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 31; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 32; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -180,10 +180,11 @@ function viewHome() {
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'Late night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
-  // What you can spend: money in Jupiter plus the Amazon Pay balance. Pots are savings, so
-  // they're shown but not counted. Bills due before the month ends are set aside first.
+  // What you have is your own money: Jupiter plus the Pots. The Amazon Pay balance is loaded from
+  // the friend's card, so it's borrowed money: shown, never counted. Bills due before the month
+  // ends are set aside first.
   const pool = tot.income || limitTotal;
-  const have = (bank.balance ?? 0) + wallet.balance;
+  const have = (bank.balance ?? 0) + pots.balance;
   const dues = (friend.dueNow > 0 && friend.dueDate <= p.end ? friend.dueNow : 0) + Math.max(0, house.owed);
   const perDay = Math.max(0, Math.floor((have - dues) / daysLeft / 100) * 100);
   const shops = sortShopsLeft();
@@ -220,13 +221,13 @@ function viewHome() {
         <span class="source-num">${bank.balance == null ? '—' : fmt(bank.balance)}</span>
         <span class="source-sub">${bank.balance == null ? 'Add your balance' : 'See payments'}</span>
       </button>
-      <button class="source" data-act="source" data-f="amazon">
-        <span class="source-top">${icon('transfer')}<span>Amazon Pay</span></span>
-        <span class="source-num">${fmt(wallet.balance)}</span>
-        <span class="source-sub">${walletSpent ? `${fmt(walletSpent)} spent this month` : 'See payments'}</span>
+      <button class="source" data-go="settings">
+        <span class="source-top">${icon('target')}<span>Pots</span></span>
+        <span class="source-num">${fmt(pots.balance)}</span>
+        <span class="source-sub">${pots.balance ? 'Saved in Jupiter' : 'Add what’s in them'}</span>
       </button>
     </div>
-    ${pots.balance || S.settings.potsOpening ? `<a class="hero-pots" href="#settings">${icon('target')}<span>Jupiter Pots <b>${fmt(pots.balance)}</b></span><span class="hero-pots-note">Saved, not counted</span></a>` : ''}
+    <button class="hero-pots" data-act="source" data-f="amazon">${icon('transfer')}<span>Amazon Pay <b>${fmt(wallet.balance)}</b></span><span class="hero-pots-note">Card money, not counted${walletSpent ? ` · ${fmt(walletSpent)} spent` : ''}</span></button>
     ${lateSalary ? `<div class="hero-note"><p>Your salary came on ${shortDate(lateSalary.date)}, just before this month, so it isn’t counted here.</p><button class="btn sm" data-act="month-salary">Count from salary day</button></div>` : ''}
   </section>
 
@@ -237,7 +238,7 @@ function viewHome() {
 
   <section class="card pad month" aria-labelledby="month-h">
     <div class="month-top"><h2 id="month-h">${basis === 'mine' ? 'You’ve spent' : 'You both spent'}</h2><p class="month-num">${fmt(tot.spent)}</p></div>
-    ${monthLeft(p, tot, pool, have, dues, limitTotal)}
+    ${monthLeft(p, tot, pool)}
     <button class="link month-link" data-go="plan">See where it went</button>
   </section>
 
@@ -282,21 +283,76 @@ function viewHome() {
   </section>`;
 }
 
-// What's left to spend is real money: Jupiter plus the Amazon Pay balance, less bills due this
-// month. Salary minus spending would ignore loan payments, debts cleared, money lent and money
-// put in Pots, which all leave the account without being spending. The bar shows how much of the
-// salary is gone, for any reason. Without a Jupiter balance, it falls back to the limits.
-function monthLeft(p, tot, pool, have, dues, limitTotal) {
-  const bankKnown = L.bankStatus(S.txns, S.settings).balance != null;
-  if (tot.income && bankKnown) {
-    const left = Math.max(0, have - dues), used = Math.max(0, tot.income - left);
-    const level = left <= 0 ? 'over' : used >= tot.income * S.settings.alertAt / 100 ? 'close' : 'ok';
-    return `<div class="meter ${level}" aria-hidden="true"><span style="width:${Math.min(100, (used / tot.income) * 100)}%"></span></div>
-    <p class="month-of"><b>${fmt(left)}</b> left to spend until ${shortDate(p.end)} · salary ${fmt(tot.income)}</p>`;
+// What's left of the salary: the salary (plus money people sent back) less everything that went
+// out of Jupiter this month: spending, the chit fund, loan payments, money lent, things paid for
+// others. Money put in Pots still counts as yours. The bar is how much of it has gone.
+function monthLeft(p, tot, pool) {
+  const f = L.salaryFlow(S.txns, p);
+  if (f.in.salary) {
+    const used = Math.min(f.went, f.cameIn), level = f.left <= 0 ? 'over' : used >= f.cameIn * S.settings.alertAt / 100 ? 'close' : 'ok';
+    return `<div class="meter ${level}" aria-hidden="true"><span style="width:${Math.min(100, (used / f.cameIn) * 100)}%"></span></div>
+    <p class="month-of">${f.left >= 0 ? `<b>${fmt(f.left)}</b> left of your salary` : `<b>${fmt(-f.left)}</b> more than your salary went out`} · ${fmt(f.went)} went out</p>`;
   }
   if (!pool) return '<p class="month-of">Add your salary or set limits to compare.</p>';
   return `<div class="meter ${tot.spent > pool ? 'over' : tot.spent >= pool * S.settings.alertAt / 100 ? 'close' : 'ok'}" aria-hidden="true"><span style="width:${Math.min(100, (tot.spent / pool) * 100)}%"></span></div>
-    <p class="month-of">${tot.spent > pool ? `${fmt(tot.spent - pool)} more than` : `${fmt(pool - tot.spent)} left of`} ${tot.income ? 'your salary' : 'your limits'} · ${fmt(pool)}</p>`;
+    <p class="month-of">${tot.spent > pool ? `${fmt(tot.spent - pool)} more than` : `${fmt(pool - tot.spent)} left of`} your limits · ${fmt(pool)}</p>`;
+}
+
+// "Where your salary went": a ring of everything that left Jupiter this month, grouped, with the
+// part still left. Each group lists who or what took most of it.
+const FLOW_META = {
+  spent: { l: 'Spending', d: 'Your share, from Jupiter. Kuri and family included.', slot: 1 },
+  debts: { l: 'Loans and debts paid', slot: 2 },
+  others: { l: 'Paid for others', d: 'They owe it back.', slot: 3 },
+  lent: { l: 'Lent', slot: 4 },
+  topups: { l: 'Amazon Pay top-ups', slot: 5 },
+};
+function flowWho(t) {
+  const n = names();
+  if (t.type === 'iou') return person(t.person).name;
+  if (t.type === 'settle') return t.settle === 'friend' ? `${n.friend}’s card` : t.settle === 'house' ? n.house : t.settle === 'partner' ? n.partner : 'Someone';
+  if (t.owner === 'house') return n.house;
+  if (t.owner === 'shared' || t.owner === 'partner') return n.partner;
+  return t.merchant || 'Other';
+}
+function flowTop(items) {
+  const m = new Map();
+  for (const t of items) { const k = flowWho(t); m.set(k, (m.get(k) || 0) + t.amount); }
+  const list = [...m].sort((a, b) => b[1] - a[1]);
+  return list.slice(0, 3).map(([k, v]) => `${h(k)} ${fmt(v)}`).join(' · ') + (list.length > 3 ? ` · ${list.length - 3} more` : '');
+}
+function whereSalaryWent(p) {
+  const f = L.salaryFlow(S.txns, p);
+  if (!f.in.salary) return '';
+  const parts = Object.entries(FLOW_META).map(([k, m]) => ({ k, ...m, v: f.out[k] })).filter(x => x.v > 0);
+  if (f.left > 0) parts.push({ k: 'left', l: 'Left', v: f.left, slot: 0 });
+  const total = parts.reduce((a, x) => a + x.v, 0);
+  const R = 52, C = 2 * Math.PI * R, gap = parts.length > 1 ? 2 : 0;
+  let at = 0;
+  const arcs = parts.map(x => {
+    const len = Math.max(0.5, (x.v / total) * C - gap);
+    const arc = `<circle class="ring-arc r${x.slot}" r="${R}" cx="70" cy="70" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-at).toFixed(2)}"><title>${h(x.l)}: ${fmt(x.v)} (${share(x.v, total)}%)</title></circle>`;
+    at += (x.v / total) * C;
+    return arc;
+  }).join('');
+  const extra = [f.in.other ? `${fmt(f.in.other)} people sent you` : '', f.out.pots < 0 ? `${fmt(-f.out.pots)} taken from Pots` : ''].filter(Boolean);
+  return `<section class="card pad" aria-labelledby="sal-h">
+    <div class="viz-head"><h2 id="sal-h" class="card-h">Where your salary went</h2><span class="viz-fig">${fmt(f.in.salary)}</span></div>
+    <p class="viz-sub">Everything that left Jupiter this month${extra.length ? `, paid from your salary and ${extra.join(' and ')}` : ''}.</p>
+    <div class="ring-wrap">
+      <svg class="ring" viewBox="0 0 140 140" role="img" aria-label="${h(parts.map(x => `${x.l} ${fmt(x.v)}`).join('; '))}">
+        <g transform="rotate(-90 70 70)">${arcs}</g>
+        <text x="70" y="66" class="ring-num">${h(fmt(Math.max(0, f.left), { compact: true }))}</text>
+        <text x="70" y="84" class="ring-cap">${f.left >= 0 ? 'left' : 'over'}</text>
+      </svg>
+    </div>
+    <ul class="flow-legend" role="list">${parts.map(x => {
+      const who = x.k in f.items ? flowTop(f.items[x.k]) : '';
+      const d = x.k === 'left' ? (f.out.pots > 0 ? `Includes ${fmt(f.out.pots)} moved into Pots.` : 'Still yours.') : who || x.d || '';
+      return `<li><i class="sw r${x.slot}" aria-hidden="true"></i><span class="fl-main"><span class="fl-top"><span class="fl-l">${h(x.l)}</span><span class="fl-v">${fmt(x.v)}</span></span>${d ? `<span class="fl-d">${d}</span>` : ''}</span></li>`;
+    }).join('')}</ul>
+    ${f.left < 0 ? `<p class="viz-note">${fmt(-f.left)} more went out than came in. It came from money already in Jupiter before this month.</p>` : ''}
+  </section>`;
 }
 
 function budgetRow(c, s) {
@@ -437,6 +493,7 @@ function viewPlan() {
     <button class="icon-btn" data-act="period" data-d="-1" aria-label="Next month" ${S.periodOffset === 0 ? 'disabled' : ''}>${icon('chev-r')}</button>
   </div>
 
+  ${whereSalaryWent(p)}
   ${whereItWent(spend, tot.spent)}
   ${dayByDay(p, prevP, tot.income)}
   ${paidFrom(L.spendBySource(S.txns, p, basis))}

@@ -361,3 +361,27 @@ test('a fix from the Mac can add a category', () => {
   assert.equal(state.categories[i + 1].id, 'other');
   assert.deepEqual(state.categories[i], { id: 'wallet-lump', name: 'Amazon Pay spends', icon: 'card', limit: 0 });
 });
+
+test('where the salary went: every payment out of Jupiter, grouped', () => {
+  const p = { start: '2026-11-27', end: '2026-12-29' };
+  const j = (o) => ({ id: L.uid(), account: 'jupiter', date: '2026-12-01', ...o });
+  const f = L.salaryFlow([
+    j({ type: 'income', category: 'salary', amount: 7000000 }),
+    j({ type: 'income', category: 'income', amount: 300000 }),
+    j({ type: 'expense', category: 'food', owner: 'me', amount: 100000 }),
+    j({ type: 'expense', category: 'shopping', owner: 'shared', amount: 600000 }),
+    j({ type: 'expense', category: 'bills', owner: 'house', amount: 418400 }),
+    j({ type: 'expense', category: 'transfer', amount: 1250000, merchant: 'Housemate' }),
+    j({ type: 'iou', kind: 'repaid', person: 'a', amount: 1000000 }),
+    j({ type: 'iou', kind: 'lent', person: 'b', amount: 300000 }),
+    j({ type: 'expense', category: 'transfer', payee: 'jupiter-pot', amount: 2700000 }),
+    j({ type: 'income', category: 'transfer', payee: 'jupiter-pot', amount: 2450000 }),
+    j({ type: 'expense', category: 'food', owner: 'me', amount: 99, date: '2026-11-20' }),
+    { id: 'w', account: 'amazon', type: 'expense', category: 'food', owner: 'shared', amount: 5000, date: '2026-12-01' },
+  ], p);
+  assert.deepEqual(f.out, { spent: 400000, debts: 2250000, others: 718400, lent: 300000, topups: 0, pots: 250000 });
+  assert.deepEqual(f.in, { salary: 7000000, other: 300000 });
+  assert.equal(f.items.debts.length, 2);
+  assert.equal(f.went, 400000 + 2250000 + 718400 + 300000);
+  assert.equal(f.left, 7300000 - f.went); // the 2,500 moved into Pots is still yours
+});
