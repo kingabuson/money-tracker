@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 29; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 30; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -237,8 +237,7 @@ function viewHome() {
 
   <section class="card pad month" aria-labelledby="month-h">
     <div class="month-top"><h2 id="month-h">${basis === 'mine' ? 'You’ve spent' : 'You both spent'}</h2><p class="month-num">${fmt(tot.spent)}</p></div>
-    ${pool ? `<div class="meter ${tot.spent > pool ? 'over' : tot.spent >= pool * S.settings.alertAt / 100 ? 'close' : 'ok'}" aria-hidden="true"><span style="width:${Math.min(100, (tot.spent / pool) * 100)}%"></span></div>
-    <p class="month-of">${tot.spent > pool ? `${fmt(tot.spent - pool)} more than` : `${fmt(pool - tot.spent)} left of`} ${tot.income ? 'income' : 'your limits'} · ${fmt(pool)}</p>` : '<p class="month-of">Add your salary or set limits to compare.</p>'}
+    ${monthLeft(p, tot, pool, have, dues, limitTotal)}
     <button class="link month-link" data-go="plan">See where it went</button>
   </section>
 
@@ -281,6 +280,23 @@ function viewHome() {
     <div class="sec-head"><h2 id="rec-h">Recent</h2>${recent.length ? '<button class="link" data-go="activity">See all</button>' : ''}</div>
     ${recent.length ? `<ul class="card rows" role="list">${recent.map(txnRow).join('')}</ul>` : `<div class="card">${empty('sparkles', 'Nothing here yet', 'Tap <b>+</b> to add your first spend, or import your Jupiter statement from the Bank tab.')}</div>`}
   </section>`;
+}
+
+// What's left to spend is real money: Jupiter plus the Amazon Pay balance, less bills due this
+// month. Salary minus spending would ignore loan payments, debts cleared, money lent and money
+// put in Pots, which all leave the account without being spending. The bar shows how much of the
+// salary is gone, for any reason. Without a Jupiter balance, it falls back to the limits.
+function monthLeft(p, tot, pool, have, dues, limitTotal) {
+  const bankKnown = L.bankStatus(S.txns, S.settings).balance != null;
+  if (tot.income && bankKnown) {
+    const left = Math.max(0, have - dues), used = Math.max(0, tot.income - left);
+    const level = left <= 0 ? 'over' : used >= tot.income * S.settings.alertAt / 100 ? 'close' : 'ok';
+    return `<div class="meter ${level}" aria-hidden="true"><span style="width:${Math.min(100, (used / tot.income) * 100)}%"></span></div>
+    <p class="month-of"><b>${fmt(left)}</b> left to spend until ${shortDate(p.end)} · salary ${fmt(tot.income)}</p>`;
+  }
+  if (!pool) return '<p class="month-of">Add your salary or set limits to compare.</p>';
+  return `<div class="meter ${tot.spent > pool ? 'over' : tot.spent >= pool * S.settings.alertAt / 100 ? 'close' : 'ok'}" aria-hidden="true"><span style="width:${Math.min(100, (tot.spent / pool) * 100)}%"></span></div>
+    <p class="month-of">${tot.spent > pool ? `${fmt(tot.spent - pool)} more than` : `${fmt(pool - tot.spent)} left of`} ${tot.income ? 'your salary' : 'your limits'} · ${fmt(pool)}</p>`;
 }
 
 function budgetRow(c, s) {

@@ -437,7 +437,8 @@ export function periodTotals(txns, period, basis) {
   let income = 0, spent = 0;
   for (const t of txns) {
     if (t.date < period.start || t.date > period.end) continue;
-    if (t.type === 'income' && (t.category === 'salary' || t.category === 'income')) income += t.amount;
+    // Income is the salary only: money people send (paying back, splitting a bill) isn't earned.
+    if (t.type === 'income' && t.category === 'salary') income += t.amount;
     spent += spendAmount(t, basis);
   }
   return { income, spent, saved: income - spent };
