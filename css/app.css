@@ -51,6 +51,9 @@
   --s3: light-dark(#00b894, #00a888);
   --s4: light-dark(#f2a600, #d28e05);
   --s5: light-dark(#ee7fac, #e24d8b);
+  --s6: light-dark(#008a17, #0aac23);
+  --s7: light-dark(#6a4ce2, #9887ef);
+  --s8: light-dark(#ec4647, #eb6263);
 
   --r-card: 22px;
   --r-hero: 28px;
@@ -694,12 +697,19 @@ details[open] > summary::before { rotate: 45deg; }
 .ring-wrap { display: grid; place-items: center; margin-block: 8px 4px; }
 .ring { inline-size: min(220px, 60vw); block-size: auto; overflow: visible; }
 .ring-arc { fill: none; stroke-width: 18; }
-.r0 { stroke: var(--surface-2); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
-.r1 { stroke: var(--s1); background: var(--s1); }
-.r2 { stroke: var(--s2); background: var(--s2); }
-.r3 { stroke: var(--s3); background: var(--s3); }
-.r4 { stroke: var(--s4); background: var(--s4); }
-.r5 { stroke: var(--s5); background: var(--s5); }
+/* category parts match their tiles; money that wasn't spent is in greys */
+.t-c { --c: light-dark(oklch(0.66 0.15 var(--h)), oklch(0.72 0.13 var(--h))); }
+.t-un { --c: light-dark(oklch(0.72 0.03 260), oklch(0.62 0.03 260)); }
+.t-g1 { --c: light-dark(oklch(0.4 0.01 265), oklch(0.74 0.006 265)); }
+.t-g2 { --c: light-dark(oklch(0.53 0.01 265), oklch(0.63 0.008 265)); }
+.t-g3 { --c: light-dark(oklch(0.66 0.01 265), oklch(0.53 0.01 265)); }
+.t-g4 { --c: light-dark(oklch(0.78 0.01 265), oklch(0.44 0.01 265)); }
+.t-left { --c: var(--surface-2); }
+.ring-arc[class*="t-"] { stroke: var(--c); }
+.sw[class*="t-"] { background: var(--c); }
+.sw.t-left { box-shadow: inset 0 0 0 1px var(--line); }
+.fl-h { display: flex; justify-content: space-between; gap: 10px; margin-block: 14px 0; padding-block-end: 4px; font-size: 12px; font-weight: 600; color: var(--ink-3); font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--hairline); }
+.fl-left { margin-block-start: 10px; border-top: 1px solid var(--hairline); }
 .ring-num { text-anchor: middle; font-size: 22px; font-weight: 650; letter-spacing: -0.03em; fill: var(--ink); font-variant-numeric: tabular-nums; }
 .ring-cap { text-anchor: middle; font-size: 12px; fill: var(--ink-3); }
 .flow-legend { list-style: none; padding: 0; margin-block-start: 8px; }

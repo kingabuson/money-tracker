@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 34; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 36; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -138,7 +138,7 @@ function txnRow(t) {
   </button></li>`;
 }
 
-const HUES = { food: 35, groceries: 135, transport: 250, shopping: 330, bills: 85, rent: 15, subscriptions: 290, entertainment: 0, health: 160, personal: 310, gifts: 355, other: 260, salary: 150, income: 150, transfer: 240 };
+const HUES = { food: 35, groceries: 135, transport: 250, shopping: 330, bills: 85, rent: 15, subscriptions: 290, entertainment: 0, health: 160, personal: 310, gifts: 355, other: 260, family: 200, kuri: 60, salary: 150, income: 150, transfer: 240 };
 function hueFor(id) {
   if (id in HUES) return HUES[id];
   let x = 0; for (const ch of String(id)) x = (x * 31 + ch.charCodeAt(0)) % 360; return x;
@@ -298,14 +298,15 @@ function monthLeft(p, tot, pool) {
     <p class="month-of">${tot.spent > pool ? `${fmt(tot.spent - pool)} more than` : `${fmt(pool - tot.spent)} left of`} your limits · ${fmt(pool)}</p>`;
 }
 
-// "Where your salary went": a ring of everything that left Jupiter this month, grouped, with the
-// part still left. Each group lists who or what took most of it.
+// "Where your salary went": a ring of everything that left Jupiter this month. Every spending
+// category is its own part, in the same colour as its tile everywhere else in the app (so a
+// category keeps its colour whatever else is on the ring). Money that left without being spent
+// (loans and debts, things paid for others, money lent, top-ups) is in greys, then what's left.
 const FLOW_META = {
-  spent: { l: 'Things you paid for', slot: 1 },
-  debts: { l: 'Loans and debts paid', slot: 2 },
-  others: { l: 'Paid for others', d: 'They owe it back.', slot: 3 },
-  lent: { l: 'Lent', slot: 4 },
-  topups: { l: 'Amazon Pay top-ups', slot: 5 },
+  debts: { l: 'Loans and debts paid' },
+  others: { l: 'Paid for others', d: 'They owe it back.' },
+  lent: { l: 'Lent' },
+  topups: { l: 'Amazon Pay top-ups' },
 };
 function flowWho(t) {
   const n = names();
@@ -315,32 +316,33 @@ function flowWho(t) {
   if (t.owner === 'shared' || t.owner === 'partner') return n.partner;
   return t.merchant || 'Other';
 }
-// Who or what took most of a group. Things you paid for are told by category, with what isn't
-// sorted yet said plainly; the rest by person or shop.
-function flowTop(items, byCat) {
+function flowTop(items) {
   const m = new Map();
-  for (const t of items) {
-    const k = byCat ? (t.needsReview ? 'Not sorted yet' : cat(t.category).name) : flowWho(t);
-    m.set(k, (m.get(k) || 0) + t.amount);
-  }
+  for (const t of items) { const k = flowWho(t); m.set(k, (m.get(k) || 0) + t.amount); }
   const list = [...m].sort((a, b) => b[1] - a[1]);
-  const n = byCat ? 5 : 3;
-  return list.slice(0, n).map(([k, v]) => `${h(k)} ${fmt(v)}`).join(' · ') + (list.length > n ? ` · ${list.length - n} more` : '');
+  return list.slice(0, 3).map(([k, v]) => `${h(k)} ${fmt(v)}`).join(' · ') + (list.length > 3 ? ` · ${list.length - 3} more` : '');
 }
 function whereSalaryWent(p) {
   const f = L.salaryFlow(S.txns, p);
   if (!f.in.salary) return '';
-  const parts = Object.entries(FLOW_META).map(([k, m]) => ({ k, ...m, v: f.out[k] })).filter(x => x.v > 0);
-  if (f.left > 0) parts.push({ k: 'left', l: 'Left', v: f.left, slot: 0 });
+  const moves = Object.entries(FLOW_META).map(([k, m]) => ({ k, ...m, v: f.out[k], d: flowTop(f.items[k]) || m.d || '' })).filter(x => x.v > 0);
+  const byCat = new Map();
+  for (const t of f.items.spent) { const k = t.needsReview ? 'unsorted' : t.category || 'other'; byCat.set(k, (byCat.get(k) || 0) + t.amount); }
+  const cats = [...byCat].sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k: 'cat:' + k, l: k === 'unsorted' ? 'Not sorted yet' : cat(k).name, v,
+    tone: k === 'unsorted' ? 'un' : `c" style="--h:${hueFor(k)}`, d: k === 'unsorted' ? 'Payments not given a category yet.' : '' }));
+  const parts = [...cats, ...moves.map((x, i) => ({ ...x, tone: 'g' + (i + 1) }))];
+  if (f.left > 0) parts.push({ k: 'left', l: 'Left', v: f.left, tone: 'left', d: f.out.pots > 0 ? `Includes ${fmt(f.out.pots)} moved into Pots.` : 'Still yours.' });
   const total = parts.reduce((a, x) => a + x.v, 0);
   const R = 52, C = 2 * Math.PI * R, gap = parts.length > 1 ? 2 : 0;
   let at = 0;
   const arcs = parts.map(x => {
     const len = Math.max(0.5, (x.v / total) * C - gap);
-    const arc = `<circle class="ring-arc r${x.slot}" r="${R}" cx="70" cy="70" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-at).toFixed(2)}"><title>${h(x.l)}: ${fmt(x.v)} (${share(x.v, total)}%)</title></circle>`;
+    const arc = `<circle class="ring-arc t-${x.tone}" r="${R}" cx="70" cy="70" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-at).toFixed(2)}"><title>${h(x.l)}: ${fmt(x.v)} (${share(x.v, total)}%)</title></circle>`;
     at += (x.v / total) * C;
     return arc;
   }).join('');
+  const row = (x) => `<li><i class="sw t-${x.tone}" aria-hidden="true"></i><span class="fl-main"><span class="fl-top"><span class="fl-l">${h(x.l)}</span><span class="fl-v">${fmt(x.v)}</span></span>${x.d ? `<span class="fl-d">${x.d}</span>` : ''}</span></li>`;
+  const spentParts = parts.filter(x => x.k.startsWith('cat:')), moveParts = parts.filter(x => x.k in FLOW_META), leftPart = parts.find(x => x.k === 'left');
   const extra = [f.in.other ? `${fmt(f.in.other)} people sent you` : '', f.out.pots < 0 ? `${fmt(-f.out.pots)} taken from Pots` : ''].filter(Boolean);
   return `<section class="card pad" aria-labelledby="sal-h">
     <div class="viz-head"><h2 id="sal-h" class="card-h">Where your salary went</h2><span class="viz-fig">${fmt(f.in.salary)}</span></div>
@@ -352,12 +354,9 @@ function whereSalaryWent(p) {
         <text x="70" y="84" class="ring-cap">${f.left >= 0 ? 'left' : 'over'}</text>
       </svg>
     </div>
-    <ul class="flow-legend" role="list">${parts.map(x => {
-      const who = x.k in f.items ? flowTop(f.items[x.k], x.k === 'spent') : '';
-      const d = x.k === 'left' ? (f.out.pots > 0 ? `Includes ${fmt(f.out.pots)} moved into Pots.` : 'Still yours.') : who || x.d || '';
-      const more = x.k === 'spent' ? ` <button class="link" data-act="see-cats">See all categories</button>` : '';
-      return `<li><i class="sw r${x.slot}" aria-hidden="true"></i><span class="fl-main"><span class="fl-top"><span class="fl-l">${h(x.l)}</span><span class="fl-v">${fmt(x.v)}</span></span>${d ? `<span class="fl-d">${d}${more}</span>` : ''}</span></li>`;
-    }).join('')}</ul>
+    ${spentParts.length ? `<h3 class="fl-h"><span>Spent on</span><span>${fmt(f.out.spent)}</span></h3><ul class="flow-legend" role="list">${spentParts.map(row).join('')}</ul>` : ''}
+    ${moveParts.length ? `<h3 class="fl-h"><span>Other money out</span><span>${fmt(moveParts.reduce((a, x) => a + x.v, 0))}</span></h3><ul class="flow-legend" role="list">${moveParts.map(row).join('')}</ul>` : ''}
+    ${leftPart ? `<ul class="flow-legend fl-left" role="list">${row(leftPart)}</ul>` : ''}
     ${f.left < 0 ? `<p class="viz-note">${fmt(-f.left)} more went out than came in. It came from money already in Jupiter before this month.</p>` : ''}
   </section>`;
 }
@@ -2000,7 +1999,6 @@ document.addEventListener('click', async (e) => {
     case 'dismiss': S.dismissed[el.dataset.key] = Date.now(); await saveMeta(); render(); break;
     case 'friend-detail': friendDetail(); break;
     case 'house-detail': houseDetail(); break;
-    case 'see-cats': document.getElementById('where-h')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); break;
     case 'partner-detail': partnerDetail(); break;
     case 'person': personDetail(el.dataset.id); break;
     case 'person-new': personForm(null); break;
