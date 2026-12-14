@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 26; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 27; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -193,7 +193,7 @@ function viewHome() {
   const lateSalary = p.mode !== 'salary' && !S.txns.some(t => t.category === 'salary' && t.date >= p.start && t.date <= p.end)
     ? S.txns.filter(t => t.category === 'salary' && t.date < p.start && L.daysBetween(t.date, p.start) <= 7).sort((a, b) => b.date.localeCompare(a.date))[0] : null;
   const alerts = homeAlerts(p, spend, friend, house);
-  const budgetRows = S.categories.filter(c => c.limit || spend[c.id]).map(c => ({ c, s: spend[c.id] || 0 }))
+  const budgetRows = S.categories.filter(c => c.id !== 'rent' && (c.limit || spend[c.id])).map(c => ({ c, s: spend[c.id] || 0 }))
     .sort((a, b) => (b.c.limit ? b.s / b.c.limit : 0) - (a.c.limit ? a.s / a.c.limit : 0) || b.s - a.s).slice(0, 5);
   const recent = sortTxns([...S.txns]).slice(0, 6);
 
@@ -272,7 +272,8 @@ function viewHome() {
 
   <section aria-labelledby="bud-h">
     <div class="sec-head"><h2 id="bud-h">Budgets</h2><button class="link" data-go="plan">See all</button></div>
-    ${budgetRows.length ? `<ul class="card list-meters" role="list">${budgetRows.map(({ c, s }) => budgetRow(c, s)).join('')}</ul>`
+    <ul class="card list-meters" role="list">${rentRow(p)}${budgetRows.map(({ c, s }) => budgetRow(c, s)).join('')}</ul>
+    ${budgetRows.length ? ''
       : `<div class="card">${empty('target', 'No limits yet', 'Set a monthly limit per category and you’ll get a heads-up at ' + S.settings.alertAt + '% and when you go over.', '<button class="btn" data-go="plan">Set limits</button>')}</div>`}
   </section>
 
@@ -290,6 +291,21 @@ function budgetRow(c, s) {
       <span class="mrow-top"><span class="mrow-name">${h(c.name)}</span><span class="mrow-fig">${fmt(s)}${c.limit ? `<span class="of"> / ${fmt(c.limit)}</span>` : ''}</span></span>
       ${c.limit ? meter(s, c.limit, { label: c.name }) : '<span class="mrow-nolimit">No limit · tap to set</span>'}
       ${c.limit && st.level !== 'ok' ? `<span class="mrow-state">${statusPill(st.level)}<span>${st.level === 'over' ? `${fmt(s - c.limit)} over` : st.level === 'full' ? '' : `${fmt(c.limit - s)} left`}</span></span>` : ''}
+    </span></button></li>`;
+}
+
+// Rent is paid to the housemate a month late, so the row says whether this month's payment has
+// gone out, and what the housemate's balance will change about it. Tapping it opens the housemate.
+function rentRow(p) {
+  const n = names(), r = L.rentStatus(S.txns, p), owed = L.houseStatus(S.txns, S.settings).owed;
+  const note = r.paid ? `Paid ${h(n.house)} on ${shortDate(r.last)}`
+    : owed < 0 ? `${h(n.house)} owes you ${fmt(-owed)}, which comes off it`
+    : owed > 0 ? `${fmt(owed)} to pay ${h(n.house)}` : `Pay ${h(n.house)} when the bill comes`;
+  return `<li><button class="mrow" data-act="house-detail">
+    <span class="tile cat sm" style="--h:${hueFor('rent')}">${icon(cat('rent').icon)}</span>
+    <span class="mrow-main">
+      <span class="mrow-top"><span class="mrow-name">Rent this month</span><span class="mrow-fig">${r.paid ? fmt(r.amount) : ''}</span></span>
+      <span class="mrow-state">${r.paid ? statusPill('full') : `<span class="pill warn">${icon('alert')}Not paid</span>`}<span>${note}</span></span>
     </span></button></li>`;
 }
 
@@ -433,8 +449,9 @@ function viewPlan() {
   <section aria-labelledby="lim-h">
     <div class="sec-head"><h2 id="lim-h">Budgets</h2><span class="sec-note">${limitTotal ? `${fmt(cats.reduce((a, { c, s }) => a + (c.limit ? s : 0), 0))} of ${fmt(limitTotal)} in limits` : 'Tap a category to set a limit'}</span></div>
     ${(() => {
-      const live = cats.filter(({ c, s }) => c.limit || s), idle = cats.filter(({ c, s }) => !c.limit && !s);
-      return `${live.length ? `<ul class="card list-meters" role="list">${live.map(({ c, s }) => budgetRow(c, s)).join('')}</ul>` : ''}
+      const rest = cats.filter(({ c }) => c.id !== 'rent');
+      const live = rest.filter(({ c, s }) => c.limit || s), idle = rest.filter(({ c, s }) => !c.limit && !s);
+      return `<ul class="card list-meters" role="list">${rentRow(p)}${live.map(({ c, s }) => budgetRow(c, s)).join('')}</ul>
       ${idle.length ? `<details class="card more-cats"><summary>${idle.length} categor${idle.length > 1 ? 'ies' : 'y'} with nothing this month</summary><ul class="list-meters" role="list">${idle.map(({ c, s }) => budgetRow(c, s)).join('')}</ul></details>` : ''}`;
     })()}
   </section>

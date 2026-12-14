@@ -407,7 +407,7 @@ button.row:active { background: var(--surface-2); }
 .meter.over { --fill: var(--critical); --track: light-dark(oklch(0.94 0.03 25), oklch(0.3 0.05 25)); }
 .meter.goal { --fill: var(--ink); --track: var(--surface-2); }
 .meter.full { --fill: var(--good, var(--ink)); }
-.pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 8px 2px 6px; border-radius: 999px; }
+.pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 8px 2px 6px; border-radius: 999px; white-space: nowrap; flex-shrink: 0; }
 .pill .i { inline-size: 13px; block-size: 13px; stroke-width: 2; }
 .pill.warn { background: light-dark(oklch(0.95 0.06 85), oklch(0.32 0.05 80)); color: light-dark(oklch(0.45 0.1 70), var(--warning)); }
 .pill.crit { background: light-dark(oklch(0.94 0.04 25), oklch(0.32 0.06 25)); color: light-dark(oklch(0.5 0.17 25), oklch(0.8 0.12 25)); }
@@ -678,6 +678,7 @@ details[open] > summary::before { rotate: 45deg; }
 .more-cats { margin-block-start: 10px; }
 .more-cats summary { padding: 6px 16px; font-size: 14px; color: var(--ink-2); }
 .more-cats .list-meters { border-top: 1px solid var(--hairline); }
+.list-meters.card + .card { margin-block-start: 12px; }
 .sub-row { flex-wrap: wrap; }
 .sub-btns { flex-basis: 100%; display: flex; justify-content: flex-end; gap: 8px; padding-inline-start: 54px; }
 .sub-btns .btn { flex: 1; }

@@ -337,3 +337,14 @@ test('a balance is broken down into its starting parts and what came after', () 
   assert.deepEqual(pb.lines.map(l => [l.key, l.amount, l.n]), [['got', -125000, 2], ['lent', 50000, 1]]);
   assert.equal(pb.total, L.peopleBalances([iou('lent', 50000), iou('got', 100000), iou('got', 25000)], [p], s).v);
 });
+
+test('rent counts as paid only when a payment goes out in the budget month', () => {
+  const p = { start: '2026-11-27', end: '2026-12-29' };
+  const bill = exp({ date: '2026-12-02', amount: 1200000, account: 'house', category: 'rent' });
+  assert.equal(L.rentStatus([bill], p).paid, false);              // the housemate's bill is what's owed
+  const old = { id: 'o', type: 'settle', settle: 'house', from: 'me', date: '2026-11-20', amount: 900000 };
+  assert.equal(L.rentStatus([bill, old], p).paid, false);         // last month's payment
+  const pay = { id: 'n', type: 'settle', settle: 'house', from: 'me', date: '2026-12-05', amount: 1100000 };
+  assert.deepEqual(L.rentStatus([bill, old, pay], p), { paid: true, amount: 1100000, last: '2026-12-05' });
+  assert.equal(L.rentStatus([exp({ date: '2026-12-03', amount: 500000, category: 'rent' })], p).paid, true);
+});

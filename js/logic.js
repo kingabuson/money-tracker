@@ -338,6 +338,16 @@ export function houseStatus(txns, settings) {
   return { owed, open, coveredByMe: txns.filter(t => t.type === 'expense' && t.owner === 'house').reduce((a, t) => a + t.amount, 0) };
 }
 
+// Rent goes to the housemate once a month. A budget month counts it as paid when a payment to the
+// housemate, or a spend filed as rent, falls inside it. The housemate's bill itself (account
+// 'house') is what is owed, not a payment, so it never marks rent as paid.
+export function rentStatus(txns, period) {
+  const pays = txns.filter(t => t.date >= period.start && t.date <= period.end &&
+    ((t.type === 'settle' && t.settle === 'house') || (t.type === 'expense' && t.category === 'rent' && t.account !== 'house')))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return { paid: pays.length > 0, amount: pays.reduce((a, t) => a + t.amount, 0), last: pays.at(-1)?.date || null };
+}
+
 // People: money lent or borrowed outside the card/house/partner flows.
 // kind: 'lent' (I gave), 'got' (they paid me back), 'borrowed' (they gave me), 'repaid' (I paid them back).
 // Balance > 0 means they owe me; < 0 means I owe them.
