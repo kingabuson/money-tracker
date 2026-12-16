@@ -756,6 +756,13 @@ export function applyPatch(state, ops) {
       const i = findTxn(op.value.id), t = { ...op.value };
       if (i >= 0) { t.createdAt = state.txns[i].createdAt ?? t.createdAt; state.txns[i] = t; } else state.txns.push(t);
       put.set(t.id, t); del.delete(t.id); applied++;
+    } else if (op.op === 'txn.ensure' && validTxn(op.value)) {
+      // Adds a payment the phone may never have heard of, unless it already has it: the same
+      // amount on the same account within a day either side (a late email moves the date).
+      const v = op.value, day = (d) => Date.parse(d + 'T00:00:00Z');
+      const have = state.txns.some(t => t.id === v.id || (t.account === v.account && t.amount === v.amount && t.type === v.type && Math.abs(day(t.date) - day(v.date)) <= 864e5));
+      if (have) { skipped++; continue; }
+      state.txns.push({ ...v }); put.set(v.id, v); del.delete(v.id); applied++;
     } else if (op.op === 'txn.set' && okId(op.id) && plain(op.set)) {
       const i = findTxn(op.id);
       if (i < 0) { skipped++; continue; }

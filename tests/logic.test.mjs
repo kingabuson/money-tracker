@@ -410,3 +410,12 @@ test('a new rule with refile sorts matching unsorted payments', () => {
   assert.equal(state.txns[1].needsReview, true);
   assert.ok(r.put.some(t => t.id === 'a'));
 });
+
+test('txn.ensure adds a missing payment once, and skips one the phone already has', () => {
+  const have = { id: 'x', type: 'expense', category: 'food', account: 'amazon', owner: 'shared', paidBy: 'wallet', amount: 12800, date: '2026-12-16', merchant: 'Swiggy' };
+  const state = { txns: [have], rules: [], settings: {}, people: [] };
+  const v = (id, amount, date) => ({ op: 'txn.ensure', value: { id, type: 'expense', category: 'food', account: 'amazon', owner: 'shared', paidBy: 'wallet', amount, date, merchant: 'M', createdAt: 1 } });
+  L.applyPatch(state, [v('a', 12800, '2026-12-15'), v('b', 29657, '2026-12-15'), v('b', 29657, '2026-12-15')]);
+  assert.equal(state.txns.length, 2);
+  assert.ok(state.txns.some(t => t.id === 'b'));
+});
