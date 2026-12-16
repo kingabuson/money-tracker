@@ -420,6 +420,22 @@ test('txn.ensure adds a missing payment once, and skips one the phone already ha
   assert.ok(state.txns.some(t => t.id === 'b'));
 });
 
+test('txn.ensure with set relabels the copy the phone already has instead of adding one', () => {
+  const sms = { id: 'sms1', type: 'expense', category: 'other', needsReview: true, account: 'jupiter', owner: 'me', paidBy: 'me', amount: 250000, date: '2026-12-16', merchant: 'UPI ··1234', source: 'sms', createdAt: 5 };
+  const state = { txns: [sms], rules: [], settings: {}, people: [] };
+  const op = { op: 'txn.ensure', value: { id: 'mac-x', type: 'expense', category: 'other', account: 'jupiter', owner: 'me', paidBy: 'me', amount: 250000, date: '2026-12-16', merchant: 'Item' }, set: { merchant: 'Item', needsReview: null, id: 'nope', createdAt: 9 } };
+  const r = L.applyPatch(state, [op]);
+  assert.equal(r.applied, 1);
+  assert.equal(state.txns.length, 1);
+  assert.equal(state.txns[0].merchant, 'Item');
+  assert.equal(state.txns[0].needsReview, undefined);
+  assert.equal(state.txns[0].id, 'sms1');
+  assert.equal(state.txns[0].createdAt, 5);
+  const empty = { txns: [], rules: [], settings: {}, people: [] };
+  L.applyPatch(empty, [op]);
+  assert.equal(empty.txns[0].id, 'mac-x');
+});
+
 test('bank SMS balance is read, not confused with the amount', () => {
   assert.equal(L.parseBankSms('Rs 597.00 debited from A/c XX1234 on 14-12-26 to VPA shop@ptybl. Avl Bal Rs 521.92').balance, 52192);
   assert.equal(L.parseBankSms('INR 180.00 credited to your account. Available balance: ₹701.92').balance, 70192);

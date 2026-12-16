@@ -759,6 +759,8 @@ export function dailyGuess(t, days) {
 //   txn.put    { value: full entry }          add or replace one entry
 //   txn.set    { id, set: { field: value } }  change some fields of one entry, keep the rest
 //   txn.delete { id }
+//   txn.ensure { value, set? }                 add value unless the same payment is there (same account,
+//                                             amount and type, a day either side); with set, change those fields on it
 //   settings.set { set: { key: value } }     known settings only; never the server address or key
 //   rule.put   { match, category, owner? }  owner: me | shared | partner | house
 //   person.put { value: { id, name, opening?, note?, openingParts? } }
@@ -788,8 +790,19 @@ export function applyPatch(state, ops) {
       // Adds a payment the phone may never have heard of, unless it already has it: the same
       // amount on the same account within a day either side (a late email moves the date).
       const v = op.value, day = (d) => Date.parse(d + 'T00:00:00Z');
-      const have = state.txns.some(t => t.id === v.id || (t.account === v.account && t.amount === v.amount && t.type === v.type && Math.abs(day(t.date) - day(v.date)) <= 864e5));
-      if (have) { skipped++; continue; }
+      const i = state.txns.findIndex(t => t.id === v.id || (t.account === v.account && t.amount === v.amount && t.type === v.type && Math.abs(day(t.date) - day(v.date)) <= 864e5));
+      if (i >= 0) {
+        // With `set`, the copy the phone already has (from an SMS, say) gets those fields instead.
+        if (!plain(op.set)) { skipped++; continue; }
+        const t = { ...state.txns[i] };
+        for (const [k, x] of Object.entries(op.set)) {
+          if (LOCKED_TXN_FIELDS.includes(k)) continue;
+          if (x === null) delete t[k]; else t[k] = x;
+        }
+        if (!validTxn(t)) { skipped++; continue; }
+        state.txns[i] = t; put.set(t.id, t); applied++;
+        continue;
+      }
       state.txns.push({ ...v }); put.set(v.id, v); del.delete(v.id); applied++;
     } else if (op.op === 'txn.set' && okId(op.id) && plain(op.set)) {
       const i = findTxn(op.id);
