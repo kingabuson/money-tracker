@@ -23,6 +23,7 @@ export const PAY_OPTIONS = [
   { id: 'jupiter:card', account: 'jupiter', method: 'card', label: 'Card', sub: 'Jupiter' },
   { id: 'friend', account: 'friend', method: null, label: "Friend's card", sub: 'Owed' },
   { id: 'amazon', account: 'amazon', method: null, label: 'Amazon bal.', sub: 'Wallet' },
+  { id: 'amazon:gift', account: 'amazon', method: 'giftcard', label: 'Gift card', sub: 'Yours' },
   { id: 'house', account: 'house', method: null, label: 'House bill', sub: 'Owed' },
   { id: 'cash', account: 'cash', method: null, label: 'Cash', sub: '' },
 ];
@@ -85,7 +86,8 @@ export const DEFAULT_SETTINGS = {
   potsOpening: 0,
   bankBalance: null, // paise in Jupiter when last checked; null = not set
   bankAsOf: null,    // when it was checked (ms); entries added later move it
-  bankGap: null,     // { amount, bank, at, via }: the bank showed a balance Pocket's payments don't add up to
+  bankGap: null,
+  giftBalance: null, giftAsOf: null, // the gift card part of Amazon Pay: yours alone, checked in the Amazon app     // { amount, bank, at, via }: the bank showed a balance Pocket's payments don't add up to
   walletBalance: null, walletAsOf: null, // Amazon Pay, checked the same way (walletOpening is the older start figure)
   potsAsOf: null,    // when potsOpening was checked; later pot moves update it
   balancesFrom: null, // 'YYYY-MM-DD': starting balances are as of this day
@@ -221,7 +223,10 @@ export function partnerBalance(txns, settings = {}) {
   txns = txns.filter(t => inBalances(t, settings));
   let net = 0;
   for (const t of txns) {
-    if (t.type === 'expense' && t.account === 'amazon') {
+    if (t.type === 'expense' && t.account === 'amazon' && t.method === 'giftcard') {
+      // The gift card in the wallet is yours: spending it only moves the balance if it was partly hers.
+      net += t.amount * shareOf(t, 'partner');
+    } else if (t.type === 'expense' && t.account === 'amazon') {
       // Shared wallet: the money in it is half each, so only a spend that isn't 50/50 moves the balance.
       net += t.amount * (shareOf(t, 'partner') - 0.5);
     } else if (t.type === 'topup') {
@@ -283,6 +288,14 @@ export function walletStatus(txns, settings = {}) {
     else if (t.type === 'income' && t.account === 'amazon') balance += t.amount;
   }
   return { balance, toppedUp, spent };
+}
+
+// What's left on the gift card: the figure checked in the Amazon app, less gift card spends added since.
+export function giftStatus(txns, settings = {}) {
+  if (settings.giftBalance == null) return null;
+  let balance = settings.giftBalance;
+  for (const t of txns) if (t.type === 'expense' && t.account === 'amazon' && t.method === 'giftcard' && (t.createdAt || 0) > (settings.giftAsOf || 0)) balance -= t.amount;
+  return Math.max(0, balance);
 }
 
 // Money in the Jupiter account: the balance last checked (typed in, or the end of the last

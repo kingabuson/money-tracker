@@ -440,3 +440,16 @@ test('a bank balance that does not add up leaves a gap until a payment explains 
   assert.equal(s.bankGap.amount, -9700);
   assert.equal(L.noteBankBalance({}, 5000, null, 1, 'typed'), null);
 });
+
+test('gift card spends are yours alone and come off the gift card', () => {
+  const settings = { giftBalance: 879700, giftAsOf: 10 };
+  const txns = [
+    { id: 'g', type: 'expense', category: 'food', account: 'amazon', method: 'giftcard', paidBy: 'wallet', owner: 'me', amount: 29600, date: '2026-12-17', createdAt: 20 },
+    { id: 'w', type: 'expense', category: 'food', account: 'amazon', paidBy: 'wallet', owner: 'shared', amount: 4000, date: '2026-12-17', createdAt: 21 },
+  ];
+  assert.equal(L.partnerBalance(txns), 0);
+  assert.equal(L.giftStatus(txns, settings), 879700 - 29600);
+  assert.equal(L.walletStatus(txns, { walletBalance: 100000, walletAsOf: 10 }).balance, 100000 - 29600 - 4000);
+  assert.equal(L.partnerBalance([{ ...txns[0], owner: 'me', method: undefined }]), -14800);
+  assert.equal(L.giftStatus(txns, {}), null);
+});
