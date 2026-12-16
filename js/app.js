@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 41; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 42; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -187,7 +187,6 @@ function viewHome() {
   const house = L.houseStatus(S.txns, S.settings);
   const wallet = L.walletStatus(S.txns, S.settings);
   const pots = L.potsStatus(S.txns, S.settings);
-  const gift = L.giftStatus(S.txns, S.settings);
   const bank = L.bankStatus(S.txns, S.settings);
   const partner = L.partnerBalance(S.txns, S.settings);
   const pb = L.peopleBalances(S.txns, S.people, S.settings);
@@ -238,7 +237,7 @@ function viewHome() {
       <button class="source" data-act="source" data-f="amazon">
         <span class="source-top">${icon('transfer')}<span>Amazon Pay</span></span>
         <span class="source-num">${fmt(wallet.balance)}</span>
-        <span class="source-sub">${gift ? `Gift card ${fmt(gift)} · yours` : walletSpent ? `${fmt(walletSpent)} spent this month` : 'See payments'}</span>
+        <span class="source-sub">${walletSpent ? `${fmt(walletSpent)} spent this month` : 'See payments'}</span>
       </button>
     </div>
     ${pots.balance || S.settings.potsOpening ? `<button class="hero-pots" data-go="settings">${icon('target')}<span>Jupiter Pots <b>${fmt(pots.balance)}</b></span><span class="hero-pots-note">Saved, not counted</span></button>` : ''}
@@ -1159,8 +1158,7 @@ function viewSettings() {
     <section class="card pad">
       <h2 class="card-h">Amazon Pay (shared wallet)</h2>
       <label class="field"><span>Balance right now (₹)</span><input name="walletBalance" type="number" inputmode="decimal" step="0.01" min="0" value="${L.walletStatus(S.txns, s).balance / 100}" placeholder="Check the Amazon app"></label>
-      <label class="field"><span>Of that, gift card (₹)</span><input name="giftBalance" type="number" inputmode="decimal" step="0.01" min="0" value="${L.giftStatus(S.txns, s) == null ? '' : L.giftStatus(S.txns, s) / 100}" placeholder="Gift Cards in the Amazon app"></label>
-      <p class="muted">Top-ups go in with <b>+ → Top up</b>. Spends paid with <b>Amazon bal.</b> come out of it and default to shared. Spends paid with <b>Gift card</b> are yours alone: the gift card is your money, so she doesn’t pay for them.</p>
+      <p class="muted">Top-ups go in with <b>+ → Top up</b>. Spends paid with <b>Amazon bal.</b> come out of it and default to shared. Gift cards and cashback in it are free money for both of you: nobody owes anything for them.</p>
     </section>
     <section class="card pad">
       <h2 class="card-h">Bank messages</h2>
@@ -1215,9 +1213,6 @@ async function saveSettingsForm(form) {
   s.houseOpening = fd.get('houseDir') === 'owed' ? -Math.abs(ho) : Math.abs(ho);
   const wb = String(fd.get('walletBalance') ?? '').trim();
   if (wb !== '' && L.toPaise(wb) !== L.walletStatus(S.txns, s).balance) { s.walletBalance = Math.max(0, L.toPaise(wb)); s.walletAsOf = Date.now(); }
-  const gb = String(fd.get('giftBalance') ?? '').trim(), gcur = L.giftStatus(S.txns, s);
-  if (gb === '' && gcur != null) { s.giftBalance = null; s.giftAsOf = null; }
-  else if (gb !== '' && L.toPaise(gb) !== gcur) { s.giftBalance = Math.max(0, L.toPaise(gb)); s.giftAsOf = Date.now(); }
   s.balancesFrom = fd.get('balancesFrom') || null;
   const po = Math.max(0, L.toPaise(fd.get('potsOpening') || 0));
   if (po !== L.potsStatus(S.txns, s).balance) { s.potsOpening = po; s.potsAsOf = Date.now(); }
@@ -1375,7 +1370,7 @@ function newDraft(over = {}) {
 }
 
 function draftFromTxn(t) {
-  const payId = t.account === 'jupiter' ? `jupiter:${['gpay', 'amazonupi', 'card'].includes(t.method) ? t.method : 'gpay'}` : t.method === 'giftcard' ? 'amazon:gift' : (L.PAY_OPTIONS.find(o => o.account === t.account)?.id || 'jupiter:gpay');
+  const payId = t.account === 'jupiter' ? `jupiter:${['gpay', 'amazonupi', 'card'].includes(t.method) ? t.method : 'gpay'}` : (L.PAY_OPTIONS.find(o => o.account === t.account)?.id || 'jupiter:gpay');
   return newDraft({
     id: t.id, type: t.type, amountStr: String(t.amount / 100), merchant: t.merchant || '', note: t.note || '', category: t.category,
     pay: payId, paidBy: t.paidBy || 'me', owner: t.owner || 'me', date: t.date, settle: t.settle || 'friend', from: t.from || 'me',
@@ -1573,7 +1568,6 @@ async function saveDraft() {
     Object.assign(t, { type: 'expense', category: d.category, merchant: d.merchant.trim(), account: pay.account, method: pay.method, paidBy: d.paidBy, owner: d.owner });
     if (pay.account === 'house' && t.owner === 'house') t.owner = 'shared';
     if (pay.account === 'amazon') t.paidBy = 'wallet';
-    if (pay.method === 'giftcard') t.owner = 'me'; // the gift card is yours: she doesn't pay for what it buys
     else if (d.paidBy === 'partner' && ['jupiter', 'cash'].includes(pay.account)) { t.account = 'partner'; t.method = null; }
     delete t.settle; delete t.from; delete t.person; delete t.kind;
     S.settings.lastPay = d.pay; S.settings.lastOwner = d.owner === 'house' ? S.settings.lastOwner : d.owner;
