@@ -782,6 +782,13 @@ export function applyPatch(state, ops) {
       if (['me', 'shared', 'partner', 'house'].includes(op.owner)) rule.owner = op.owner;
       const i = state.rules.findIndex(r => normalise(r.match) === match);
       if (i >= 0) state.rules[i] = rule; else state.rules.push(rule);
+      // With refile, payments still waiting to be sorted that match the new rule are filed by it.
+      if (op.refile === true) state.txns.forEach((t, j) => {
+        if (t.type !== 'expense' || !t.needsReview || !ruleFor(`${t.merchant || ''} ${t.payee || ''} ${t.narration || ''}`, [rule])) return;
+        const u = { ...t, category: rule.category }; delete u.needsReview; delete u.guess;
+        if (rule.owner) u.owner = rule.owner;
+        state.txns[j] = u; put.set(u.id, u);
+      });
       meta = true; applied++;
     } else if (op.op === 'person.put' && plain(op.value) && okId(op.value.id) && typeof op.value.name === 'string') {
       const v = { id: op.value.id, name: op.value.name, opening: Number.isInteger(op.value.opening) ? op.value.opening : 0, note: String(op.value.note || '') };

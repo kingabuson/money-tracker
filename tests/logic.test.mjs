@@ -397,3 +397,16 @@ test('money paid back for a lunch takes it off Food', () => {
   assert.equal(L.periodTotals(txns, p, 'mine').spent, 8000);
   assert.equal(L.isRefund(txns[2]), false);
 });
+
+test('a new rule with refile sorts matching unsorted payments', () => {
+  const state = { txns: [
+    { id: 'a', type: 'expense', category: 'other', needsReview: true, merchant: 'SOBHA SUPER MARKET', owner: 'shared', amount: 4000, date: '2026-12-16' },
+    { id: 'b', type: 'expense', category: 'other', needsReview: true, merchant: 'Paytm merchant', owner: 'me', amount: 5000, date: '2026-12-16' },
+  ], rules: [], settings: {}, people: [] };
+  const r = L.applyPatch(state, [{ op: 'rule.put', match: 'sobha super', category: 'food', refile: true }]);
+  assert.equal(state.txns[0].category, 'food');
+  assert.equal(state.txns[0].needsReview, undefined);
+  assert.equal(state.txns[0].owner, 'shared');
+  assert.equal(state.txns[1].needsReview, true);
+  assert.ok(r.put.some(t => t.id === 'a'));
+});
