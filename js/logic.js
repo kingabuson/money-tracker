@@ -85,6 +85,7 @@ export const DEFAULT_SETTINGS = {
   potsOpening: 0,
   bankBalance: null, // paise in Jupiter when last checked; null = not set
   bankAsOf: null,    // when it was checked (ms); entries added later move it
+  bankGap: null,     // { amount, bank, at, via }: the bank showed a balance Pocket's payments don't add up to
   walletBalance: null, walletAsOf: null, // Amazon Pay, checked the same way (walletOpening is the older start figure)
   potsAsOf: null,    // when potsOpening was checked; later pot moves update it
   balancesFrom: null, // 'YYYY-MM-DD': starting balances are as of this day
@@ -688,7 +689,34 @@ export function parseBankSms(text) {
   let merchant = '';
   const m = s.match(/(?:\bto\b(?:\s+VPA\b)?|\bat\b|\btowards\b|\bVPA\b|\bfor\b)\s+([A-Za-z0-9@._&' -]{2,40}?)(?=\s+(?:on|via|ref|upi|avl|bal|info|\(|-)|[.,]|$)/i);
   if (m) merchant = m[1].includes('@') ? merchantFromNarration(m[1]) : tidy(m[1]);
-  return { amount, dir, merchant };
+  return { amount, dir, merchant, balance: smsBalance(s) };
+}
+
+// The account balance a bank SMS states after the payment ("Avl Bal Rs.521.92", "Bal: INR 521.92",
+// "available balance is ₹521.92"), or null. A currency mark must follow, so it can't take the amount.
+export function smsBalance(text) {
+  const m = String(text || '').match(/\b(?:avl\.?|available|a\/c|clear|total)?\s*bal(?:ance)?\b\.?\s*(?:is|:|-|of)?\s*(?:rs\.?|inr|₹)\s*(-?[\d,]+(?:\.\d{1,2})?)/i);
+  return m ? toPaise(m[1]) : null;
+}
+
+// The bank says the balance is `bank`; Pocket's payments add up to `pocket`. Pocket takes the
+// bank's figure (from `at` on, later entries move it) and remembers any difference as a gap:
+// money in or out Pocket has no payment for. Gaps add up until they're explained.
+export function noteBankBalance(settings, bank, pocket, at, via) {
+  settings.bankBalance = bank; settings.bankAsOf = at;
+  if (pocket == null) return null;
+  const amount = (settings.bankGap?.amount || 0) + (bank - pocket);
+  settings.bankGap = Math.abs(amount) >= 100 ? { amount, bank, at, via } : null;
+  return settings.bankGap;
+}
+
+// A payment added to explain the gap: money in shrinks a gap of money in, and so on.
+export function fillBankGap(settings, t) {
+  const g = settings.bankGap;
+  if (!g || t.account !== 'jupiter') return;
+  const sign = t.type === 'income' || (t.type === 'settle' && t.from !== 'me') || (t.type === 'iou' && ['got', 'borrowed'].includes(t.kind)) ? 1 : -1;
+  const amount = g.amount - sign * t.amount;
+  settings.bankGap = Math.abs(amount) >= 100 && Math.sign(amount) === Math.sign(g.amount) ? { ...g, amount } : null;
 }
 
 export function uid() {

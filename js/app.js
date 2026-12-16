@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 39; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 40; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -162,6 +162,19 @@ function empty(iconName, title, text, action = '') {
 }
 
 // ---------- HOME ----------
+// The bank's balance and Pocket's payments disagree: name the difference and offer to add it.
+function gapText(g) {
+  return g.amount > 0 ? `${fmt(g.amount)} came into Jupiter that Pocket has no payment for` : `${fmt(-g.amount)} left Jupiter that Pocket has no payment for`;
+}
+function gapNote(g) {
+  const when = shortDate(L.iso(new Date(g.at)));
+  const how = g.via === 'sms' ? `Your bank’s message on ${when} said ${fmt(g.bank)} was left.` : `You entered ${fmt(g.bank)} on ${when}.`;
+  return `<div class="hero-note gap" role="status">
+    <p><b>${gapText(g)}.</b> ${how} Jupiter already shows the bank’s figure; add the payment so your spending adds up.</p>
+    <div class="btn-row"><button class="btn sm" data-act="gap-add">Add it</button><button class="btn sm ghost" data-act="gap-dismiss">Ignore</button></div>
+  </div>`;
+}
+
 function viewHome() {
   const n = names();
   const p = period(0);
@@ -228,6 +241,7 @@ function viewHome() {
       </button>
     </div>
     ${pots.balance || S.settings.potsOpening ? `<button class="hero-pots" data-go="settings">${icon('target')}<span>Jupiter Pots <b>${fmt(pots.balance)}</b></span><span class="hero-pots-note">Saved, not counted</span></button>` : ''}
+    ${S.settings.bankGap ? gapNote(S.settings.bankGap) : ''}
     ${lateSalary ? `<div class="hero-note"><p>Your salary came on ${shortDate(lateSalary.date)}, just before this month, so it isn’t counted here.</p><button class="btn sm" data-act="month-salary">Count from salary day</button></div>` : ''}
   </section>
 
@@ -901,7 +915,11 @@ async function runImport() {
   const end = L.statementEndBalance(st.lines);
   const lastDay = st.lines.reduce((a, l) => (l.date > a ? l.date : a), '');
   const checked = S.settings.bankAsOf ? L.iso(new Date(S.settings.bankAsOf)) : '';
-  if (end != null && lastDay >= checked) { S.settings.bankBalance = end; S.settings.bankAsOf = Date.now(); } // an older statement never overrides a newer balance
+  if (end != null && lastDay >= checked) { // an older statement never overrides a newer balance
+    S.settings.bankBalance = end; S.settings.bankAsOf = Date.now();
+    // The statement adds every payment up to its last day, so a gap found by then is explained.
+    if (S.settings.bankGap && L.iso(new Date(S.settings.bankGap.at)) <= lastDay) S.settings.bankGap = null;
+  }
   await saveMeta();
   S.bankStage = null;
   render();
@@ -974,6 +992,7 @@ function txnFromSms(m) {
   const merchant = pot ? (p.dir === 'in' ? 'From Jupiter Pot' : 'To Jupiter Pot') : (vpa && L.brandOf(vpa)) || p.merchant || (vpa ? vpa.split('@')[0] : 'Bank message');
   const t = { id: L.uid(), date: smsDate(m.text, m.at), amount: p.amount, merchant, payee: pot ? 'jupiter-pot' : vpa, narration: m.text.slice(0, 240), account: 'jupiter', paidBy: 'me', owner: 'me', source: 'sms', smsId: m.id, smsRef: smsRef(m.text), method: vpa ? 'upi' : 'bank', createdAt: Date.now() };
   if (wallet) Object.assign(t, { account: 'amazon', paidBy: 'wallet', owner: 'shared', method: 'wallet' });
+  else if (p.balance != null) t.bankBal = p.balance; // what Jupiter says is left after it
   const rule = pot ? null : L.ruleFor(`${m.text} ${merchant} ${vpa}`, S.rules);
   applyKind(t, pot ? 'transfer' : rule?.category || null, p.dir);
   if (rule?.owner && t.type === 'expense') t.owner = rule.owner;
@@ -1005,11 +1024,13 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
       fixes += r.applied; patched.push(pt.id);
     }
     const added = [], linked = [], done = [];
+    let stated; // the balance the newest Jupiter SMS gives, if it gives one
     for (const m of messages) {
       done.push(m.id);
       if (S.txns.some(t => t.smsId === m.id)) continue;
       const t = txnFromSms(m);
       if (!t) continue;
+      if (t.account === 'jupiter') stated = t.bankBal;
       // Paid with Amazon Pay UPI from Jupiter: the bank SMS and Amazon's email describe one payment.
       const near = (x) => x.type === 'expense' && x.amount === t.amount && Math.abs(L.daysBetween(x.date, t.date)) <= 1;
       const viaAmazon = (x) => /amazon|@apl\b|apl\b/i.test(`${x.payee || ''} ${x.narration || ''}`) || x.method === 'amazonupi';
@@ -1030,8 +1051,17 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
     const p = period(0), before = L.categorySpend(S.txns, p, S.settings.budgetBasis);
     if (added.length || linked.length) { await db.put('txns', ...added, ...linked); S.txns.push(...added); }
     if (added.length) await guessDaily();
+    // Check Pocket's Jupiter balance against the bank's. A difference means a payment never reached
+    // Pocket (an SMS that didn't come through): say so on Home instead of drifting quietly.
+    let gap = null;
+    if (stated != null) {
+      const had = S.settings.bankGap?.amount || 0;
+      gap = L.noteBankBalance(S.settings, stated, L.bankStatus(S.txns, S.settings).balance, Date.now(), 'sms');
+      if (gap && gap.amount === had) gap = null;
+    }
     if (done.length || patched.length) await fetch(base + '/inbox/ack', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: done, patches: patched }) });
     S.settings.lastSync = Date.now(); await saveMeta();
+    if (gap) { render(); toast(gapText(gap) + ' · see Home', 'warn'); }
     if (patched.length) { render(); toast(`Updated from your Mac: ${fixes} change${fixes === 1 ? '' : 's'}`); }
     if (added.length) {
       const review = added.filter(t => t.needsReview).length;
@@ -1189,7 +1219,7 @@ async function saveSettingsForm(form) {
   // Only a changed number resets the balance: re-saving the shown value must not drop later spends.
   const bb = String(fd.get('bankBalance') ?? '').trim(), cur = L.bankStatus(S.txns, s).balance;
   if (bb === '' && cur != null) { delete s.bankBalance; delete s.bankAsOf; }
-  else if (bb !== '' && L.toPaise(bb) !== cur) { s.bankBalance = L.toPaise(bb); s.bankAsOf = Date.now(); }
+  else if (bb !== '' && L.toPaise(bb) !== cur) L.noteBankBalance(s, L.toPaise(bb), cur, Date.now(), 'typed');
   const inboxUrl = String(fd.get('inboxUrl') || '').trim();
   s.inboxUrl = /^https:\/\/[^\s/]+(\/.*)?$/.test(inboxUrl) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(inboxUrl) ? inboxUrl : '';
   s.inboxKey = String(fd.get('inboxKey') || '').trim();
@@ -1561,6 +1591,11 @@ async function saveDraft() {
     delete t.person; delete t.kind;
     t.account = t.from === 'me' ? (old.account && old.account !== 'partner' ? old.account : 'jupiter') : 'partner';
     t.method = t.account === 'jupiter' ? (old.method || 'upi') : null;
+  }
+  // Added to explain a gap: the bank's balance already includes it, so it mustn't move Jupiter again.
+  if (d.fillsGap && !d.id && S.settings.bankGap) {
+    if (t.account === 'jupiter') t.createdAt = Math.min(t.createdAt, S.settings.bankAsOf || t.createdAt);
+    L.fillBankGap(S.settings, t);
   }
   const i = S.txns.findIndex(x => x.id === t.id);
   if (i >= 0) S.txns[i] = t; else S.txns.push(t);
@@ -1964,6 +1999,12 @@ document.addEventListener('click', async (e) => {
   const n = names();
   switch (act) {
     case 'add': openAdd(); break;
+    case 'gap-add': {
+      const g = S.settings.bankGap; if (!g) break;
+      openAdd({ type: g.amount > 0 ? 'income' : 'expense', amountStr: String(Math.abs(g.amount) / 100), pay: 'jupiter:gpay', incomeAccount: 'jupiter', fillsGap: true });
+      break;
+    }
+    case 'gap-dismiss': S.settings.bankGap = null; await saveMeta(); render(); toast('Ignored. Jupiter keeps the bank’s balance.'); break;
     case 'close': closeSheet(); break;
     case 'edit': { const t = S.txns.find(x => x.id === el.dataset.id); if (t) (canMark(t) ? markSheet(t) : openAdd(draftFromTxn(t))); break; }
     case 'edit-full': { const t = S.txns.find(x => x.id === el.dataset.id); if (t) openAdd(draftFromTxn(t)); break; }

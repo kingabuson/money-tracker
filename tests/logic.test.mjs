@@ -419,3 +419,24 @@ test('txn.ensure adds a missing payment once, and skips one the phone already ha
   assert.equal(state.txns.length, 2);
   assert.ok(state.txns.some(t => t.id === 'b'));
 });
+
+test('bank SMS balance is read, not confused with the amount', () => {
+  assert.equal(L.parseBankSms('Rs 597.00 debited from A/c XX1234 on 14-12-26 to VPA shop@ptybl. Avl Bal Rs 521.92').balance, 52192);
+  assert.equal(L.parseBankSms('INR 180.00 credited to your account. Available balance: ₹701.92').balance, 70192);
+  assert.equal(L.parseBankSms('Bal: INR 1,201.50 after Rs.40 debited').balance, 120150);
+  assert.equal(L.parseBankSms('Rs 597.00 debited from A/c XX1234 via UPI').balance, null);
+});
+
+test('a bank balance that does not add up leaves a gap until a payment explains it', () => {
+  const s = { bankBalance: 52192, bankAsOf: 1 };
+  assert.equal(L.noteBankBalance(s, 70192, 52192, 10, 'sms').amount, 18000);
+  assert.equal(s.bankBalance, 70192);
+  L.fillBankGap(s, { type: 'income', account: 'jupiter', amount: 18000 });
+  assert.equal(s.bankGap, null);
+  assert.equal(L.noteBankBalance(s, 40000, 40050, 20, 'sms'), null); // under ₹1: not a gap
+  L.noteBankBalance(s, 10000, 39700, 30, 'typed');
+  assert.equal(s.bankGap.amount, -29700);
+  L.fillBankGap(s, { type: 'expense', account: 'jupiter', amount: 20000 });
+  assert.equal(s.bankGap.amount, -9700);
+  assert.equal(L.noteBankBalance({}, 5000, null, 1, 'typed'), null);
+});
