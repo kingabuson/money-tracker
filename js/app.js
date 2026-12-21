@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 43; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 44; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -1436,7 +1436,7 @@ function renderAdd(keepFocus) {
         ${ownerOpts.map(([k, l]) => `<label data-text="${h(l)}"><input type="radio" name="owner" value="${k}" ${d.owner === k ? 'checked' : ''}>${h(l)}</label>`).join('')}
       </fieldset>
     </div>
-    ${d.pay === 'amazon' ? `<p class="hint">From the shared Amazon Pay balance (${fmt(L.walletStatus(S.txns, S.settings).balance)} left). The wallet is half each, so only a spend for one of you changes who owes whom.</p>` : ''}` : ''}
+    ${d.pay === 'amazon' ? `<p class="hint">From the shared Amazon Pay balance (${fmt(L.walletStatus(S.txns, S.settings).balance)} left). Spending from it doesn’t change who owes whom: card top-ups are already split, and gift cards are free money.</p>` : ''}` : ''}
     ${d.type === 'income' ? `<fieldset class="seg compact"><legend>Into</legend>
       ${[['jupiter', 'Jupiter'], ['amazon', 'Amazon Pay bal.'], ['cash', 'Cash']].map(([k, l]) => `<label data-text="${l}"><input type="radio" name="incomeAccount" value="${k}" ${d.incomeAccount === k ? 'checked' : ''}>${l}</label>`).join('')}
     </fieldset>` : ''}

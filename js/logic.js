@@ -222,8 +222,9 @@ export function partnerBalance(txns, settings = {}) {
   let net = 0;
   for (const t of txns) {
     if (t.type === 'expense' && t.account === 'amazon') {
-      // Shared wallet: the money in it is half each, so only a spend that isn't 50/50 moves the balance.
-      net += t.amount * (shareOf(t, 'partner') - 0.5);
+      // The wallet is a common pool: card top-ups are already split as card debt, and gift cards are
+      // free money, so spending from it never changes who owes whom.
+      continue;
     } else if (t.type === 'topup') {
       if (t.from === 'me') net += t.amount / 2;          // I loaded the joint wallet: half was the partner's
       else if (t.from === 'partner') net -= t.amount / 2;

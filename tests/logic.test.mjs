@@ -170,8 +170,8 @@ test('shared Amazon Pay wallet: card top-ups split 50/50, joint spends move noth
   const f = L.friendStatus(txns, '2026-12-05', S);
   assert.deepEqual(f.owed, { me: 100000, partner: 100000 });
   assert.equal(f.unbilled, 200000); // 1 Dec falls in the 22 Nov–21 Dec cycle, so it’s on the next bill
-  // My solo spend from the joint wallet used half of the partner's money.
-  assert.equal(L.partnerBalance(txns), -5000);
+  // Spending from the wallet, even on my own things, doesn't change who owes whom.
+  assert.equal(L.partnerBalance(txns), 0);
   assert.equal(L.spendAmount(txns[1]), 15000);
   // Loading it from my own Jupiter: the partner owes me half.
   assert.equal(L.partnerBalance([{ type: 'topup', from: 'me', account: 'jupiter', amount: 100000 }]), 50000);
