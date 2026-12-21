@@ -312,6 +312,30 @@ test('everyday payments are guessed from the weekday routine', () => {
   assert.equal(g('w1'), 'transport');
 });
 
+test('Amazon Pay payments with no payee are told apart by amount and time around the bus', () => {
+  const at = (h, m) => new Date(2026, 11, 21, h, m).getTime(); // Monday 21 Dec, local time
+  const w = (id, rupees, h, m, more = {}) => exp({ id, date: '2026-12-21', account: 'amazon', paidBy: 'wallet', owner: 'shared', viaMail: true, merchant: 'Amazon Pay', amount: rupees * 100, paidAt: at(h, m), needsReview: true, ...more });
+  const txns = [
+    w('auto1', 59, 7, 35), w('bus1', 120, 7, 39), w('tea1', 40, 8, 38), w('tea2', 65, 10, 5),
+    w('tea3', 60, 16, 40), w('bus2', 120, 17, 17), w('auto2', 60, 18, 50), w('late', 60, 21, 30),
+    w('big', 333, 9, 0), w('named', 60, 7, 30, { merchant: 'Zomato' }),
+  ];
+  const days = L.payDays(txns), g = (id) => L.dailyGuess(txns.find(t => t.id === id), days, txns);
+  assert.equal(g('bus1'), 'transport');
+  assert.equal(g('bus2'), 'transport');
+  assert.equal(g('auto1'), 'transport');  // just before the morning bus
+  assert.equal(g('auto2'), 'transport');  // after the evening bus
+  assert.equal(g('tea1'), 'food');        // after the morning bus
+  assert.equal(g('tea2'), 'food');
+  assert.equal(g('tea3'), 'food');        // before the evening bus
+  assert.equal(g('late'), null);          // ₹60 long after the bus: can't tell
+  assert.equal(g('big'), null);
+  // Without a time, only the bus fare is clear; at the weekend nothing is guessed.
+  assert.equal(L.walletGuess({ ...txns[2], paidAt: undefined }, txns), 'food');
+  assert.equal(L.walletGuess({ ...txns[0], paidAt: undefined }, txns), null);
+  assert.equal(L.walletGuess({ ...txns[1], date: '2026-12-20' }, txns), null);
+});
+
 test('a balance is broken down into its starting parts and what came after', () => {
   const s = { ...S, houseOpening: -1063800, balancesFrom: '2026-12-13',
     houseOpeningParts: [{ label: 'Groceries carried over', amount: 330000 }, { label: 'Rent app', amount: 418400 }, { label: 'House groceries', amount: 255400 }, { label: 'His order', amount: 60000 }, { label: '', amount: 5 }] };

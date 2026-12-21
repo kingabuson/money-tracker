@@ -745,8 +745,34 @@ export function payDays(txns) {
   return m;
 }
 
-export function dailyGuess(t, days) {
+// Amazon Pay receipts don't say who was paid, so a wallet payment is told by its amount and when
+// it was paid (paidAt), around the day's bus: the bus is ₹120; an auto (₹50–70) is the ride to the
+// stop just before the morning bus or home after the evening one; tea (₹40–70) falls in between.
+export const ROUTINE = { bus: 12000, auto: [5000, 7000], tea: [4000, 7000] };
+const anonWallet = (t) => t.type === 'expense' && t.account === 'amazon' && normalise(t.merchant) === 'amazon pay';
+const hourOf = (ms) => new Date(ms).getHours();
+export function walletGuess(t, txns = [], r = ROUTINE) {
+  if (!anonWallet(t) || !t.date) return null;
+  const wd = parseISO(t.date).getDay();
+  if (wd < 1 || wd > 5) return null;
+  if (t.amount === r.bus) return 'transport';
+  const within = (a, [lo, hi]) => a >= lo && a <= hi;
+  const auto = within(t.amount, r.auto), tea = within(t.amount, r.tea);
+  if (tea && !auto) return 'food'; // under ₹50: too little for an auto
+  if (!t.paidAt) return null;
+  const buses = txns.filter(x => x !== t && anonWallet(x) && x.amount === r.bus && x.date === t.date && x.paidAt);
+  const am = buses.find(b => hourOf(b.paidAt) < 12), pm = buses.find(b => hourOf(b.paidAt) >= 12);
+  const mins = (b) => (t.paidAt - b.paidAt) / 60000;
+  if (auto && am && mins(am) < 0 && mins(am) >= -60) return 'transport'; // to the stop
+  if (auto && pm && mins(pm) > 0 && mins(pm) <= 150) return 'transport'; // home from the stop
+  // Between the morning and evening bus (at least one of them known): tea near the office.
+  if (tea && (am || pm) && (!am || mins(am) > 0) && (!pm || mins(pm) < 0)) return 'food';
+  return null;
+}
+
+export function dailyGuess(t, days, txns = []) {
   if (t.type !== 'expense' || !t.date) return null;
+  if (anonWallet(t)) return walletGuess(t, txns);
   const key = payKey(t);
   if (!key || NOT_DAILY.test(key)) return null;
   const n = days.get(key)?.size || 0, rupees = t.amount / 100, wd = parseISO(t.date).getDay();

@@ -14,7 +14,7 @@ const S = {
 
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (p, o) => fmt(p, o).replace('₹', '<span class="cur">₹</span>');
-const APP_VERSION = 44; // raise with the service worker version; fixes from the Mac can require it
+const APP_VERSION = 45; // raise with the service worker version; fixes from the Mac can require it
 const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -966,7 +966,7 @@ async function guessDaily() {
     const open = t.type === 'expense' && t.needsReview;
     const guessed = t.guess && t.category === t.guess && !open;
     if (!open && !guessed) continue;
-    const g = L.dailyGuess(t, days);
+    const g = L.dailyGuess(t, days, S.txns);
     if (g && (open || g !== t.category)) { t.category = g; t.guess = g; delete t.needsReview; changed.push(t); }
     else if (!g && guessed) { t.category = 'other'; t.needsReview = true; delete t.guess; changed.push(t); }
   }
@@ -978,7 +978,7 @@ function txnFromSms(m) {
   const mail = walletMail(m.text);
   if (mail) {
     // Amazon Pay receipt email: paid from the shared wallet unless a Jupiter SMS shows it was Amazon UPI.
-    const t = { id: L.uid(), date: smsDate('', m.at), amount: mail.amount, merchant: mail.merchant, narration: m.text.slice(0, 240), account: 'amazon', paidBy: 'wallet', owner: 'shared', method: 'wallet', source: 'sms', viaMail: true, smsId: m.id, createdAt: Date.now() };
+    const t = { id: L.uid(), date: smsDate('', m.at), amount: mail.amount, merchant: mail.merchant, narration: m.text.slice(0, 240), account: 'amazon', paidBy: 'wallet', owner: 'shared', method: 'wallet', source: 'sms', viaMail: true, smsId: m.id, paidAt: m.at, createdAt: Date.now() };
     const rule = L.ruleFor(mail.merchant, S.rules);
     applyKind(t, rule?.category || null, 'out');
     if (rule?.owner) t.owner = rule.owner;
@@ -990,7 +990,7 @@ function txnFromSms(m) {
   const wallet = /amazon ?pay (balance|wallet)/i.test(m.text);
   const pot = /\bpot\b/i.test(m.text) && /jupiter/i.test(m.text);
   const merchant = pot ? (p.dir === 'in' ? 'From Jupiter Pot' : 'To Jupiter Pot') : (vpa && L.brandOf(vpa)) || p.merchant || (vpa ? vpa.split('@')[0] : 'Bank message');
-  const t = { id: L.uid(), date: smsDate(m.text, m.at), amount: p.amount, merchant, payee: pot ? 'jupiter-pot' : vpa, narration: m.text.slice(0, 240), account: 'jupiter', paidBy: 'me', owner: 'me', source: 'sms', smsId: m.id, smsRef: smsRef(m.text), method: vpa ? 'upi' : 'bank', createdAt: Date.now() };
+  const t = { id: L.uid(), date: smsDate(m.text, m.at), amount: p.amount, merchant, payee: pot ? 'jupiter-pot' : vpa, narration: m.text.slice(0, 240), account: 'jupiter', paidBy: 'me', owner: 'me', source: 'sms', smsId: m.id, smsRef: smsRef(m.text), method: vpa ? 'upi' : 'bank', paidAt: m.at, createdAt: Date.now() };
   if (wallet) Object.assign(t, { account: 'amazon', paidBy: 'wallet', owner: 'shared', method: 'wallet' });
   else if (p.balance != null) t.bankBal = p.balance; // what Jupiter says is left after it
   const rule = pot ? null : L.ruleFor(`${m.text} ${merchant} ${vpa}`, S.rules);
@@ -1050,7 +1050,7 @@ async function syncInbox({ quiet = true, connecting = false } = {}) {
     }
     const p = period(0), before = L.categorySpend(S.txns, p, S.settings.budgetBasis);
     if (added.length || linked.length) { await db.put('txns', ...added, ...linked); S.txns.push(...added); }
-    if (added.length) await guessDaily();
+    if (added.length || fixes) await guessDaily(); // a fix from the Mac can add a payment time
     // Check Pocket's Jupiter balance against the bank's. A difference means a payment never reached
     // Pocket (an SMS that didn't come through): say so on Home instead of drifting quietly.
     let gap = null;
